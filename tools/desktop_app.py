@@ -109,7 +109,7 @@ def _desktop() -> None:
                 logger.warning('桌面启动页未完成加载')
             logger.info('正在打开本地工作空间')
             window.load_url(local_url)
-        webview.start(load_workspace, gui='qt' if sys.platform == 'darwin' else None, debug=False)
+        webview.start(load_workspace, debug=False)
     except Exception:
         logger.exception('桌面窗口启动失败')
         raise

@@ -14,6 +14,6 @@
 
 桌面构建：在对应操作系统安装requirements-desktop.txt，执行python tools/build_desktop.py；构建编号包含日期及源码短提交，交付包内附构建清单和操作手册。默认不含项目数据及模型密钥，首次启动需配置模型；首次语义模型/OCR模型下载仍可能需要网络。完整排版需要另行安装LibreOffice，桌面包没有内置其完整安装程序。
 
-Mac采用pywebview官方支持的Qt/PySide6后端；当前PySide6构建需macOS14及以上，具体以构建清单为准。
+Mac使用系统WebKit，Windows使用WebView2，Linux使用Qt/PySide6。Mac启动先加载内置启动页再进入本地工作台。
 
 Windows/macOS/Linux原生包通过GitHub Actions的Build desktop distributions手动流水线构建；在运行详情Artifacts下载。包校验值随包提供。未签名桌面包仅用于内部验证，目标电脑需实际验证启动及关键流程，CI打包成功不等于业务验收完成。
