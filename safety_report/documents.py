@@ -250,12 +250,17 @@ class HybridEvidenceIndex(EvidenceIndex):
                 if collection_exists:
                     info = self.client.get_collection(self.collection)
                     exists = (info.points_count or 0) == len(chunks)
-                if collection_exists and (rebuild or not exists):
-                    self.client.delete_collection(self.collection)
-                    exists = False
-                if not exists:
+                needs_upload = rebuild or not exists
+                if collection_exists and needs_upload:
+                    # QdrantLocal.delete_collection drops its collection reference
+                    # before closing SQLite, leaving file locks on Windows. Keep
+                    # the collection and clear its derived points through the API.
+                    self.client.delete(self.collection, points_selector=models.FilterSelector(
+                        filter=models.Filter()), wait=True)
+                if not collection_exists:
                     self.client.create_collection(self.collection, vectors_config=models.VectorParams(
                         size=self.client.get_embedding_size(self.MODEL), distance=models.Distance.COSINE))
+                if needs_upload:
                     self.client.upload_collection(self.collection,
                         vectors=[models.Document(text=c["text"], model=self.MODEL) for c in chunks],
                         ids=[str(uuid.uuid5(uuid.NAMESPACE_URL, c["id"])) for c in chunks],

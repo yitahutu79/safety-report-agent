@@ -54,7 +54,7 @@ def main():
     for source, dest in [('web','web'),('reference','reference'),('skills','skills'),('branding','branding'),('third_party','third_party'),('docs/TESTING.md','docs'),('docs/全流程测试记录-2026-11-17.md','docs')]:
         command += ['--add-data', f'{ROOT / source}{os.pathsep}{dest}']
     packages = ['webview','qdrant_client','fastembed','onnxruntime','pypdfium2','PIL','rapidocr','ddgs','primp','trafilatura','courlan','htmldate','dateparser','lxml','langgraph','langchain_text_splitters']
-    if sys.platform == 'linux':
+    if sys.platform in {'darwin', 'linux'}:
         packages.append('PySide6')
     for package in packages:
         command += ['--collect-all', package]

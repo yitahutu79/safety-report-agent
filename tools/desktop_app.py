@@ -76,6 +76,7 @@ def _start_service(port: int, data_dir: Path, log_path: Path) -> subprocess.Pope
 
 def _desktop() -> None:
     import webview
+    webview.settings['ALLOW_DOWNLOADS'] = True
 
     data_dir = _data_home()
     logs = data_dir / 'logs'
@@ -94,12 +95,21 @@ def _desktop() -> None:
         window = webview.create_window(
             APP_NAME, html=splash, width=1440, height=920,
             min_size=(1024, 700), background_color='#f3f6f4')
+        def stop_service():
+            if service.poll() is None:
+                service.terminate()
+                try:
+                    service.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    service.kill()
+                    service.wait(timeout=2)
+        window.events.closing += stop_service
         def load_workspace():
             if not window.events.loaded.wait(timeout=15):
                 logger.warning('桌面启动页未完成加载')
             logger.info('正在打开本地工作空间')
             window.load_url(local_url)
-        webview.start(load_workspace, debug=False)
+        webview.start(load_workspace, gui='qt' if sys.platform == 'darwin' else None, debug=False)
     except Exception:
         logger.exception('桌面窗口启动失败')
         raise
