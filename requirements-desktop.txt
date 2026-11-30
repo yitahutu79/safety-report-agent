@@ -1,4 +1,4 @@
 -r requirements.txt
 pywebview>=6.2,<7
 pyinstaller>=6.22.3,<7
-pywebview[pyside6]>=6.2,<7; sys_platform == 'linux'
+pywebview[pyside6]>=6.2,<7; sys_platform == 'linux' or sys_platform == 'darwin'

@@ -26,6 +26,10 @@
 
 演示服务器通过HTTPS接入，后台仅监听本机端口，使用独立服务账户和数据目录。既有rec站点与报告站点分别配置。云服务器持续运行及公网流量仍可能产生供应商费用；模型API按配置的供应商计费，不包含在域名费用内。
 
+![公网HTTPS登录页面](../../outputs/demo-delivery-20261130/screenshots/web-login.jpg)
+
+图1：实际公网登录页面；访问密码由管理员另行提供，不随包分发。
+
 ## 3 Mac端第一次使用
 
 1. 选择适配Apple Silicon（M系列芯片）的macOS ARM64包。该包不能当作Intel Mac或Windows安装包使用。
@@ -40,7 +44,7 @@
 
 ![Mac桌面启动检查](../../outputs/demo-delivery-20261130/screenshots/mac-home.png)
 
-图1：真实Mac应用启动检查，空数据工作空间；不是生成报告质量的验收截图。交付汇编版会把图片复制到手册旁的screenshots目录。
+图2：真实Mac应用启动检查，空数据工作空间；不是生成报告质量的验收截图。交付汇编版会把图片复制到手册旁的screenshots目录。
 
 ## 4 Windows端第一次使用
 
@@ -86,7 +90,7 @@
 | 专业辅助计算 | 确定性公式与输入来源台账 | 重大危险源Σq/Q、人工参考距离差值、厂房计算段泄压面积、单场景消防用水；不自动选适用条款或保证合规 |
 | Word/PDF导出 | OOXML组装、表格/图件锚定、LibreOffice Writer隔离排版 | 目录刷新、分页和PDF；各电脑字体差异可能影响重排 |
 | 公共资料发现 | DDGS、trafilatura、官方来源筛选、待审核导入 | 推荐主题和更新线索，不自动确认法规现行或替换旧版 |
-| 桌面交付 | pywebview、PyInstaller、原生系统构建、SHA-256 | 包含Python运行依赖；不含客户数据、模型Key或本地大模型权重 |
+| 桌面交付 | pywebview、PyInstaller、Mac/Linux采用Qt/PySide6、Windows采用WebView2、原生系统构建、SHA-256 | 包含Python运行依赖；不含客户数据、模型Key或本地大模型权重 |
 | 网页部署 | Ubuntu、独立systemd服务、Caddy反向代理/HTTPS、阿里云DNS | 专门演示实例、共享密码；正式权限和生产运维尚需完善 |
 | 工程检查 | pytest、JS语法检查、GitHub Actions、测试记录 | 验证程序行为与跨平台构建；不能替代四类真实报告的业务验收 |
 
