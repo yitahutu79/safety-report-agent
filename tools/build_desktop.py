@@ -55,7 +55,7 @@ def main():
         command += ['--add-data', f'{ROOT / source}{os.pathsep}{dest}']
     packages = ['webview','qdrant_client','fastembed','onnxruntime','pypdfium2','PIL','rapidocr','ddgs','primp','trafilatura','courlan','htmldate','dateparser','lxml','langgraph','langchain_text_splitters']
     if sys.platform in {'linux', 'darwin'}:
-        packages.append('PySide6')
+        command += ['--hidden-import', 'qtpy', '--hidden-import', 'PySide6.QtWebEngineWidgets', '--hidden-import', 'PySide6.QtWebChannel']
     for package in packages:
         command += ['--collect-all', package]
     command.append(str(ROOT / 'tools' / 'desktop_app.py'))
