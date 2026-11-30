@@ -78,6 +78,7 @@ def _desktop() -> None:
     import webview
     webview.settings['ALLOW_DOWNLOADS'] = True
 
+    os.environ.setdefault('SAFETY_DEMO_MODE', '1')
     data_dir = _data_home()
     logs = data_dir / 'logs'
     logs.mkdir(exist_ok=True)

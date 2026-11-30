@@ -10,6 +10,7 @@ Group=safety-report
 WorkingDirectory=/opt/safety-report-agent
 EnvironmentFile=/etc/safety-report-agent.env
 Environment=PYTHONUNBUFFERED=1
+Environment=SAFETY_DEMO_MODE=1
 Environment=APP_HOST=127.0.0.1
 Environment=APP_PORT=18765
 Environment=DATA_DIR=/var/lib/safety-report-agent

@@ -766,7 +766,7 @@ class Handler(BaseHTTPRequestHandler):
                     'map_ready': bool(os.environ.get('AMAP_WEB_KEY')), 'pdf_ready': bool(importlib.util.find_spec('pypdf')),
                     'image_ready': bool(importlib.util.find_spec('PIL')), 'pdf_render_ready': bool(importlib.util.find_spec('pypdfium2')),
                     'ocr_ready': all(importlib.util.find_spec(name) for name in ('rapidocr', 'onnxruntime', 'pypdfium2')),
-                    'template': {key: load(PROFILE)[key] for key in ('table_count', 'image_resources')}, 'version': '0.9.0'})
+                    'template': {key: load(PROFILE)[key] for key in ('table_count', 'image_resources')}, 'version': '0.9.0', 'demo_mode': os.environ.get('SAFETY_DEMO_MODE') == '1'})
             if path == '/api/template':
                 profile = project_profile(directory(query['project_id'][0])) if query.get('project_id') else report_profile(query.get('report_type', [DEFAULT_TYPE])[0], load(PROFILE))
                 return self.json({**{key: profile[key] for key in ('headings', 'report_type', 'report_name', 'confirmed_structure', 'sha256')},'outline_source':profile.get('outline_source','系统原有大纲'),'guidance':profile.get('guidance','')})
