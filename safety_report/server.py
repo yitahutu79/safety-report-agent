@@ -392,7 +392,7 @@ def analyze_project(target, model=None):
     from .documents import HybridEvidenceIndex
     semantic_index = HybridEvidenceIndex(result['chunks'], target / 'knowledge' / 'qdrant', rebuild=True)
     if semantic_index.client:
-        semantic_index.client.close()
+        semantic_index.close()
     else:
         result['warnings'].append('语义索引未就绪，生成时将使用关键词检索：' + (semantic_index.semantic_error or '索引未配置'))
     with LOCK:

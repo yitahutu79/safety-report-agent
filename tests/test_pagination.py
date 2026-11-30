@@ -1,5 +1,7 @@
 import subprocess,zipfile
 from pathlib import Path
+from urllib.request import url2pathname
+from urllib.parse import urlsplit
 import pytest
 from pypdf import PdfWriter
 from safety_report import pagination as p,versions
@@ -22,7 +24,7 @@ def test_renderer_failure_preserves_original_file(tmp_path,monkeypatch,failure):
         if failure=='timeout':raise subprocess.TimeoutExpired(command,timeout)
         if failure=='process':raise subprocess.CalledProcessError(1,command)
         if failure=='invalid_word':
-            profile=Path(command[1].split('file://')[1]);root=profile.parent
+            profile=Path(url2pathname(urlsplit(command[1].split('=',1)[1]).path));root=profile.parent
             (root/'paginated.docx').write_bytes(b'broken');(root/'report.pdf').write_bytes(b'broken');(root/'result.txt').write_text('OK 2')
     monkeypatch.setattr(p,'_run',run)
     with pytest.raises((ValueError,zipfile.BadZipFile)):p.paginate(source,force=True)
@@ -33,7 +35,7 @@ def test_actual_pdf_page_count_controls_metadata_and_macro_security_unchanged(tm
     source=tmp_path/'in.docx';source.write_bytes(b'original');monkeypatch.setattr(p,'find_engine',lambda:'/engine/soffice')
     def run(command,env,timeout):
         if '--terminate_after_init' in command:return
-        profile=Path(command[1].split('file://')[1]);root=profile.parent
+        profile=Path(url2pathname(urlsplit(command[1].split('=',1)[1]).path));root=profile.parent
         code=(profile/'user/basic/Standard/Pagination.xba').read_text()
         assert 'ShowOnlineLayout=False' in code and 'DocumentIndexes' in code and 'MacroExecutionMode' in code
         assert 'MacroSecurityLevel' not in code and 'python' not in ' '.join(command).lower()

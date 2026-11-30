@@ -2,6 +2,7 @@
 from __future__ import annotations
 import os
 import platform
+import plistlib
 from pathlib import Path
 import shutil
 import stat
@@ -61,6 +62,15 @@ def main():
     subprocess.run(command, cwd=ROOT, check=True)
     dist = ROOT / 'dist'
     app = dist / (NAME + ('.app' if sys.platform == 'darwin' else ''))
+    if sys.platform == 'darwin':
+        plist_path = app / 'Contents' / 'Info.plist'
+        info = plistlib.loads(plist_path.read_bytes())
+        info['NSAppTransportSecurity'] = {
+            'NSAllowsLocalNetworking': True,
+            'NSExceptionDomains': {'127.0.0.1': {'NSExceptionAllowsInsecureHTTPLoads': True}},
+        }
+        plist_path.write_bytes(plistlib.dumps(info))
+        subprocess.run(['codesign', '--force', '--deep', '--sign', '-', str(app)], check=True)
     arch = platform.machine().lower().replace('amd64', 'x64').replace('aarch64', 'arm64')
     os_name = {'darwin':'macOS', 'win32':'Windows', 'linux':'Linux'}[sys.platform]
     package_dir = dist / f'交付包-v{build_version}-{os_name}-{arch}'

@@ -131,7 +131,8 @@ def paginate(path,required=False,force=False):
             with zipfile.ZipFile(output) as archive:
                 if 'word/document.xml' not in archive.namelist():raise ValueError('排版组件未输出有效Word，原文件保留')
             from pypdf import PdfReader
-            pages=len(PdfReader(pdf).pages)
+            with pdf.open('rb') as pdf_stream:
+                pages=len(PdfReader(pdf_stream).pages)
             if pages<1:raise ValueError('排版输出没有有效页面，原文件保留')
             # Preserve original bytes on any engine failure; replace only after both files have been validated.
             _finish_docx_view(output)

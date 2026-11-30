@@ -87,10 +87,19 @@ def _desktop() -> None:
     port = _free_local_port()
     service = _start_service(port, data_dir, logs / 'service.log')
     try:
-        webview.create_window(
-            APP_NAME, f'http://127.0.0.1:{port}/', width=1440, height=920,
+        local_url = f'http://127.0.0.1:{port}/'
+        # Attach the native WebView using a self-contained page first. On Cocoa
+        # the content view is only attached after the first navigation finishes.
+        splash = '<!doctype html><meta charset="utf-8"><title>安全生产报告工作台</title><body style="font:18px system-ui;padding:60px;color:#203b33;background:#f3f6f4"><h1>安全生产报告工作台</h1><p>本地服务已启动，正在加载工作空间…</p></body>'
+        window = webview.create_window(
+            APP_NAME, html=splash, width=1440, height=920,
             min_size=(1024, 700), background_color='#f3f6f4')
-        webview.start(debug=False)
+        def load_workspace():
+            if not window.events.loaded.wait(timeout=15):
+                logger.warning('桌面启动页未完成加载')
+            logger.info('正在打开本地工作空间')
+            window.load_url(local_url)
+        webview.start(load_workspace, debug=False)
     except Exception:
         logger.exception('桌面窗口启动失败')
         raise
