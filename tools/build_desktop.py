@@ -41,6 +41,10 @@ def _zip_tree(source: Path, archive: Path) -> None:
 def main():
     if sys.platform not in {'darwin', 'win32', 'linux'}:
         raise SystemExit(f'不支持的构建平台：{sys.platform}')
+    revision = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+    build_version = os.environ.get('SAFETY_BUILD_VERSION') or f'0.9.0-{datetime.now(timezone.utc):%Y%m%d}-{revision}'
+    if not all(c.isalnum() or c in '.-_' for c in build_version):
+        raise SystemExit('SAFETY_BUILD_VERSION只能包含字母、数字、点、横线或下划线')
     subprocess.run([sys.executable, str(ROOT / 'tools' / 'generate_icons.py')], cwd=ROOT, check=True)
     icon = ROOT / 'branding' / ({'darwin': 'app-icon.icns', 'win32': 'app-icon.ico', 'linux': 'app-icon.png'}[sys.platform])
     command = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir', '--windowed',
@@ -48,7 +52,7 @@ def main():
                '--workpath', str(ROOT / 'build' / 'pyinstaller')]
     for source, dest in [('web','web'),('reference','reference'),('skills','skills'),('branding','branding'),('third_party','third_party'),('docs/TESTING.md','docs'),('docs/全流程测试记录-2026-11-17.md','docs')]:
         command += ['--add-data', f'{ROOT / source}{os.pathsep}{dest}']
-    packages = ['webview','qdrant_client','fastembed','onnxruntime','pypdfium2','PIL','rapidocr','ddgs','primp','trafilatura','courlan','htmldate','dateparser','lxml']
+    packages = ['webview','qdrant_client','fastembed','onnxruntime','pypdfium2','PIL','rapidocr','ddgs','primp','trafilatura','courlan','htmldate','dateparser','lxml','langgraph','langchain_text_splitters']
     if sys.platform == 'linux':
         packages.append('PySide6')
     for package in packages:
@@ -59,18 +63,19 @@ def main():
     app = dist / (NAME + ('.app' if sys.platform == 'darwin' else ''))
     arch = platform.machine().lower().replace('amd64', 'x64').replace('aarch64', 'arm64')
     os_name = {'darwin':'macOS', 'win32':'Windows', 'linux':'Linux'}[sys.platform]
-    package_dir = dist / f'交付包-v0.9.0-{os_name}-{arch}'
+    package_dir = dist / f'交付包-v{build_version}-{os_name}-{arch}'
     if package_dir.exists():
         shutil.rmtree(package_dir)
     package_dir.mkdir(parents=True)
     shutil.copytree(app, package_dir / app.name, symlinks=True) if app.is_dir() else shutil.copy2(app, package_dir / app.name)
+    shutil.copy2(ROOT / '操作手册.md', package_dir / '操作手册.md')
     shutil.copy2(ROOT / '操作手册.html', package_dir / '操作手册.html')
     shutil.copy2(ROOT / 'docs' / '交付与验收' / '桌面版安装与迁移说明.md', package_dir / '安装与迁移说明.md')
     shutil.copy2(ROOT / 'docs' / '交付与验收' / '技术说明.md', package_dir / '技术说明.md')
     shutil.copy2(ROOT / 'docs' / '交付与验收' / '现场演示脚本.md', package_dir / '现场演示脚本.md')
     frozen = subprocess.run([sys.executable, '-m', 'pip', 'freeze'], check=True, capture_output=True, text=True).stdout
     manifest = [
-        f'产品：{NAME}', '软件版本：v0.9.0', f'平台：{os_name} {arch}',
+        f'产品：{NAME}', f'构建版本：v{build_version}', f'源码提交：{revision}', f'平台：{os_name} {arch}',
         f'构建时间（UTC）：{datetime.now(timezone.utc).isoformat(timespec="seconds")}',
         f'Python：{platform.python_version()}', f'构建系统：{platform.platform()}',
         '构建方式：PyInstaller onedir；必须在目标操作系统原生构建。',
@@ -78,7 +83,7 @@ def main():
     ]
     (package_dir / '构建清单.txt').write_text('\n'.join(manifest), encoding='utf-8')
     if sys.platform == 'darwin':
-        archive = dist / f'{NAME}-v0.9.0-{os_name}-{arch}.zip'
+        archive = dist / f'{NAME}-v{build_version}-{os_name}-{arch}.zip'
         _zip_tree(package_dir, archive)
     elif sys.platform == 'win32':
         archive = Path(str(package_dir) + '.zip')

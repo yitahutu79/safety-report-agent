@@ -1,0 +1,8 @@
+# Add as a separate site to the existing Caddy configuration.
+# Do not replace the existing rec.lijie.website site.
+report.lijie.website {
+    request_body {
+        max_size 85MB
+    }
+    reverse_proxy 127.0.0.1:18765
+}

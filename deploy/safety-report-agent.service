@@ -1,0 +1,30 @@
+[Unit]
+Description=Safety report workspace
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=safety-report
+Group=safety-report
+WorkingDirectory=/opt/safety-report-agent
+EnvironmentFile=/etc/safety-report-agent.env
+Environment=PYTHONUNBUFFERED=1
+Environment=APP_HOST=127.0.0.1
+Environment=APP_PORT=18765
+Environment=DATA_DIR=/var/lib/safety-report-agent
+Environment=COOKIE_SECURE=1
+Environment=HF_HUB_DISABLE_TELEMETRY=1
+Environment=XDG_CACHE_HOME=/var/lib/safety-report-agent/cache
+ExecStart=/opt/safety-report-agent/.venv/bin/python -m safety_report
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/safety-report-agent
+
+[Install]
+WantedBy=multi-user.target
