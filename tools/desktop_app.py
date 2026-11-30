@@ -75,6 +75,11 @@ def _start_service(port: int, data_dir: Path, log_path: Path) -> subprocess.Pope
 
 
 def _desktop() -> None:
+    if sys.platform == 'darwin':
+        # Prefer the documented software path for the document workbench.
+        # GPU acceleration is unnecessary here and unstable on some new macOS builds.
+        os.environ.setdefault('QTWEBENGINE_CHROMIUM_FLAGS', '--disable-gpu')
+        os.environ.setdefault('QT_QUICK_BACKEND', 'software')
     import webview
     webview.settings['ALLOW_DOWNLOADS'] = True
 
