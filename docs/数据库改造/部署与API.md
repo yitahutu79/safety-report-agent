@@ -1,6 +1,6 @@
-# 综合平台与独立企业资料库部署与API
+# 综合平台部署与 API
 
-更新于 2026-12-13。本文包括本机综合入口、独立资料库服务及目标环境的单域配置。
+更新于 2026-12-16。本文包括本机统一入口及生产环境的单域配置。
 
 ## 本机综合平台
 
@@ -17,21 +17,11 @@ python3.13 -m venv .venv-enterprise
 
 Windows 可将前两条改为 `py -3.13 -m venv .venv` 和 `py -3.13 -m venv .venv-enterprise`，安装命令对应替换为 `.\.venv\Scripts\python.exe` 与 `.\.venv-enterprise\Scripts\python.exe`，随后运行 `启动工作台-Windows.cmd`。Linux 开发机可直接运行 `.venv/bin/python tools/run_workbench.py`。浏览器访问 `http://127.0.0.1:8765/`。生产服务器按文末「综合平台按单域部署」配置独立实例。
 
-## 本机独立资料库
+## 登录与数据目录
 
-不要使用旧Demo的`.venv`启动企业服务。新环境从`requirements-enterprise.txt`安装，避免带入云端编排/追踪SDK。原报告工作台继续使用原环境。
+工作台自动管理后台服务。登录页的「企业内部账号」对应 `internal`，「订阅账号」对应 `commercial`。本机使用同一个网址，无需另开资料库。
 
-```bash
-python3 -m venv .venv-enterprise
-.venv-enterprise/bin/python -m pip install --upgrade pip
-.venv-enterprise/bin/python -m pip install -r requirements-enterprise.txt -c deploy/enterprise/constraints-20261211.txt
-.venv-enterprise/bin/python tools/enterprise_check.py
-./启动独立企业资料库.command
-```
-
-选internal（8871）或commercial（8872）。当前开发资料在仓库忽略目录`.enterprise/<realm>/data`；启动器优先继续此实例。新机器默认在用户Application Support中创建新库，可用ENTERPRISE_HOME指定根目录，不自动搬迁旧项目。管理员凭据在对应keys/storage.admin.json，首次使用后建立登录名密码；设置密码会使初始化凭据失效。不要把凭据发到聊天、写进网址或推到GitHub。
-
-Windows先在解压后的项目目录打开PowerShell，用`py -3.13 -m venv .venv-enterprise`及`.venv-enterprise\Scripts\python -m pip install -r requirements-enterprise.txt`，然后运行`启动独立企业资料库.ps1`。Windows额外安装tzdata支持北京时间；准备模型时将下文`.venv-enterprise/bin/python`替换为`.venv-enterprise\Scripts\python.exe`。PowerShell执行策略由公司管理员管理，不建议为此关闭系统安全策略。浏览器客户端本身不需要安装Python。
+各域的数据位于平台数据根目录下的 `<realm>/data`，管理员初始化凭据位于对应的 `<realm>/keys/storage.admin.json`。设置密码后初始化凭据失效。请勿将凭据写入网址、聊天或 Git 仓库。
 
 原件转换需要本机安装LibreOffice、FFmpeg、dwg2dxf，或使用附带Docker构建环境。SAFETY_OFFICE_PATH、ENTERPRISE_FFMPEG、ENTERPRISE_FFPROBE、ENTERPRISE_DWG2DXF可以指定程序路径。本机已安装并实测，其他机器不能假设跟开发电脑一样。
 
@@ -86,10 +76,10 @@ ENTERPRISE_TRUSTED_PROXY只填写自己控制的代理固定IP。仅信任该IP�
 
 ```bash
 COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
-  --realm internal --port 8871 --enterprise-home /srv/anshe-internal/kb \
+  --realm internal --enterprise-home /srv/anshe-internal/kb \
   --report-data /srv/anshe-internal/reports
 COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
-  --realm commercial --port 8872 --enterprise-home /srv/anshe-commercial/kb
+  --realm commercial --enterprise-home /srv/anshe-commercial/kb
 ```
 
 内外服务器只部署各自域的数据和密钥。本机 `--realm local` 联合调试入口限于直接回环访问。商用机器使用自己单独的存储、报告目录和模型。两侧从政府来源各自采集。独立资料库服务部署商用 API 时，使用该实例自己的数据库与商业 API 密钥。使用同一目录时，只让一个资料库进程负责写入和任务调度，避免综合入口拉起的库进程与独立入口同时操作。

@@ -70,7 +70,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li>将复测证据填入<a href="#acceptance">整体验收与签字记录</a>。最终签字使用双方确认的服务器、代表样本、测试账号和支付环境。</li>
 </ol>
 <p>安装包包含源文件与部署入口。公司数据、服务凭据和模型权重由部署管理员在目标环境独立准备。</p></section><section id="use"><h1 id="use-企业资料库操作手册">企业资料库操作手册</h1>
-<p>2026-12-15 · 本机开发测试版。报告编制、资料与知识中心、账号及订阅均可由 8765 综合入口使用。截图展示本机内部库和独立测试环境的订阅操作。</p>
+<p>2026-12-16 · 本机开发测试版。报告编制、资料与知识中心、账号及订阅均可由 8765 综合入口使用。截图展示本机内部库和独立测试环境的订阅操作。</p>
 <h2 id="use-开始使用">开始使用</h2>
 <ol>
 <li>在新机器按<a href="#deploy">部署说明</a>准备报告和企业库运行环境。Mac 双击「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。</li>
@@ -80,12 +80,12 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li>管理员在同页配置独立内网模型地址与模型名。不需要云模型Key。模型必须先在本机/公司服务器安装并运行。</li>
 <li>等任务结束后，用对应系统的停止脚本关闭后台。更新代码后重新启动。前台手动启动的服务可在启动终端按 Ctrl+C 停止。</li>
 </ol>
-<p>独立资料库启动脚本用于调试或维护。内部库默认 8871，对外商用库默认 8872。正式部署使用内外分开的单域服务；普通客户端只需要浏览器。旧桌面 Demo 包仅对应其原版本。</p>
+<p>后台服务由工作台自动管理。若启动后没有账号选择，请检查企业库环境 <code>.venv-enterprise</code> 是否安装完整。正式部署使用内外分开的单域服务；普通客户端只需要浏览器。旧桌面 Demo 包仅对应其原版本。</p>
 <h2 id="use-综合平台的统一入口">综合平台的统一入口</h2>
 <ol>
 <li>登录 8765 工作台，点击左侧「任务中心」。按所属项目筛选上传、读取、资料预检、结构化提取、报告生成和总稿组装任务。知识中心直接上传的资料归入「共享知识库」。点「打开项目」回到对应工作区。可停止运行中的异步项目任务。知识库任务超过 100 条时可在底部加载更早的记录。</li>
 <li>在任务中心或项目导入列表点击已解析视频旁的「视频解析明细」。切换画面文字、独立字幕和语音转写，输入关键词筛选，点击时间查看原画面。无独立字幕轨时检查画面文字。知识库中仅有问答或预览权限的账号无法打开解析原文。</li>
-<li>点击「知识问答」，选「当前项目资料」并核对项目名，或选「内部知识库」「公共知识库 · 法规」。内部账号还能选择本域全部授权知识，仅合并本域共享资料，不包含个人项目。订阅用户只可选自己的项目和商用域公开法规。切换范围会清空上次回答及所选文件。先点「仅检索资料」核对，再按需生成回答。项目问答使用所选报告模型，提交前请核对服务地址。共享库使用本域内网问答模型。</li>
+<li>点击「知识问答」，选「当前项目资料」并核对项目名，或选「内部知识库」「公共知识库 · 法规」。内部账号还能选择本域全部授权知识，仅合并本域共享资料，不包含个人项目。订阅用户只可选自己的项目和商用域公开法规。切换范围会清空上次回答及所选文件。先点「仅检索资料」核对，再按需生成回答。项目问答仅使用本机或内网模型。共享库使用本域内网问答模型。</li>
 <li>需要共享时，由内部主管理员或部门管理员在自己的「资料导入」中点击「纳入内部知识库」并确认。部门管理员限本部门。原文件保留，已解析材料复用已有片段，未解析且支持的非视频资料首次解析，视频先在项目内完成读取。相同部门同指纹的当前版本会跳过。停用资料和仅作原件附录的文件不能共享。到「资料与知识中心」核对草稿，审核后单独授权给员工。后续变更需另行管理，项目删除不会联动删除共享副本。</li>
 <li>老项目根据在库文件和保存的生成、组装版本补显历史。升级前未保存的中断、失败和暂存操作无法追溯。回收站项目不参与列表。</li>
 </ol>
@@ -257,8 +257,8 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li><strong>证书警告</strong>：本机默认是回环开发HTTP；测试自签证书只用于明确配置CA的测试客户端，不自动信任到系统。生产由公司部署可信HTTPS。</li>
 <li><strong>备份与密钥</strong>：密钥单独保管，不能只备份数据库。密钥丢失无法恢复原文件。</li>
 </ul>
-<p>当前界面时间及每日额度按北京时间展示/结算；存储时间为UTC时间戳。Mac启动器已实测可独立启动，并用Ctrl+C停止。Windows脚本与Linux部署配置提供给后续目标平台验证，未声称在本机验证了其他操作系统。</p></section><section id="platform"><h1 id="platform-安设智编综合平台">安设智编综合平台</h1>
-<p>macOS 双击根目录的「启动工作台.command」，或在仓库目录执行 <code>./启动工作台.command</code>。访问 <a href="http://127.0.0.1:8765/">本机工作台</a>。已安装报告环境和企业库环境的开发机由同一个启动器管理后台服务。</p>
+<p>当前界面时间及每日额度按北京时间展示/结算；存储时间为UTC时间戳。macOS 双击「停止工作台.command」结束服务。Windows脚本与Linux部署配置提供给后续目标平台验证，未声称在本机验证了其他操作系统。</p></section><section id="platform"><h1 id="platform-安设智编综合平台">安设智编综合平台</h1>
+<p>macOS 双击根目录的「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。访问 <a href="http://127.0.0.1:8765/">本机工作台</a>。已安装报告环境和企业库环境的开发机由同一个启动器管理后台服务。</p>
 <p>登录时选择「企业内部账号」或「订阅账号」，使用对应的登录名和密码。初始化凭证只在尚未设置密码时使用。企业内部主管理员登录后，原有项目、模板、草稿和版本仍从原项目目录读取。其他账号拥有自己的报告项目目录。</p>
 <h2 id="platform-本次更新的入口">本次更新的入口</h2>
 <ul>
@@ -320,7 +320,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <p>在「编写与修订」完成编辑后，点「保存本轮修改并生成版本」。Word 和 PDF 按该版本的草稿内容导出，保留已有正文、图表与位置。空章只保留章名。生成失败或证据待核对的原因记录在「核对清单」，不会替换正文。导出草稿不代表章节复核通过，确认锁定和最终组稿仍需完成检查。历史下载保留当时的文件。</p>
 <p>在「报告编制」整理本次项目资料、核对事实、修改目录、逐小节编写并导出。项目原件只需在这里上传一次。需要多人或跨项目复用的资料进入「资料与知识中心」，管理员在这里分类、审核、维护版本和配置权限。「法规更新」提供官方来源订阅与修订记录。账号和付费由「账号与权限」「套餐与订阅」管理。</p>
 <p>旧共用知识条目首次载入时迁入内部资料与知识中心，保存原来源、审核状态和历史元数据。原始知识存档保留。写作优先用项目事实，再按当前账号允许的范围检索共享知识。法规作为现行依据前须维护有效状态和日期。本机联调时，云端写作模型的共享知识检索仅使用公开法规。正式单域部署仅允许固定内网模型。使用内网模型时，只有具备下载及原文读取权限的内部共享资料可作为报告证据。「仅AI问答」资料通过独立的知识问答使用。</p>
-<p>原 8871 和 8872 启动器可用于独立维护。综合平台的日常入口为 8765。商用库仍使用原有套餐、订单和支付验签规则。实际支付需要商户配置与平台联调。</p>
+<p>商用库仍使用原有套餐、订单和支付验签规则。实际支付需要商户配置与平台联调。</p>
 <p>「知识问答」的检索范围由账号决定。企业内部账号默认查询有权限的内部资料及公开法规，也可以分别检索。公开法规由内部库从官方来源独立收录。订阅账号只能查询对外公开法规。点「仅检索资料」可查看命中来源和所属库。选定内部分类或指定文件会进一步缩小范围。</p>
 <p>主管理员进入「法规更新」即可查看通用主题、当前选中报告项目的适用线索，以及库内版本的更新提示。点「查找官方文件」会联网查询公共检索词。点「加入并检查」后可在「任务中心」看进度，完成后回「法规更新」看结果和快照。获取的新增条文或修订须审核后才能启用。</p>
 <p>国标和行业标准可从「可直接添加的官方来源」加入每日检查。检查完成后，点该来源的「结果 / 快照」及「查看快照」，可打开标准详情或备案公告，核对是否已取得可使用的全文。目录记录留在快照中。「应急管理部 · 标准文本发布目录」每轮检查目录中最多五份标准，取得可解析的 PDF 时，原件与带页码的正文进入待审核。</p>
@@ -1012,8 +1012,8 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <p>生产验收须用最终服务器、网络和网关配置，由授权方验证外网到内部的网络隔离、目录挂载、身份边界、频率控制及审计。客户尚未提供正式服务器和商户应用。生产现场渗透、正式支付和等保测评由双方确认环境和测试范围后实施。本机用例回答已验证的访问路径和预期响应，未覆盖真实公网的全部配置。</p>
 <p>在线预览可禁用浏览器复制、保存和打印操作并加水印。普通网页无法阻止操作系统截屏或拍摄屏幕。若签字标准包含强制防截屏，需要受管终端或远程桌面能力及配套验收。AI问答通过证据筛选和引用校验减少错误，正式准确率以双方确认的业务题库和人工核对结果为准。</p>
 <h2 id="isolation-在综合平台查看隔离结果">在综合平台查看隔离结果</h2>
-<p>内部主管理员进入「安全与隔离中心」。本机联合调试允许只读两套汇总，独立部署与商用主管理员仅查看本域。账号权限拦截见 platform_server.py 的 session、report_access 和 storage_isolation。platform_centers.py 的 security_center 读取文档计数和 Qdrant 本地存储点数，按当前域读取拒绝事件与显式授权。项目纳入知识库由 project_file 强制绑定本人工作区、内部域、管理员所属部门与原件指纹。商用域没有该导入通路。数据白名单实际校验位于 enterprise_store.py 的 ingest 和 enterprise_regulations.py 的 official_url。</p></section><section id="deploy"><h1 id="deploy-综合平台与独立企业资料库部署与api">综合平台与独立企业资料库部署与API</h1>
-<p>更新于 2026-12-13。本文包括本机综合入口、独立资料库服务及目标环境的单域配置。</p>
+<p>内部主管理员进入「安全与隔离中心」。本机联合调试允许只读两套汇总，独立部署与商用主管理员仅查看本域。账号权限拦截见 platform_server.py 的 session、report_access 和 storage_isolation。platform_centers.py 的 security_center 读取文档计数和 Qdrant 本地存储点数，按当前域读取拒绝事件与显式授权。项目纳入知识库由 project_file 强制绑定本人工作区、内部域、管理员所属部门与原件指纹。商用域没有该导入通路。数据白名单实际校验位于 enterprise_store.py 的 ingest 和 enterprise_regulations.py 的 official_url。</p></section><section id="deploy"><h1 id="deploy-综合平台部署与-api">综合平台部署与 API</h1>
+<p>更新于 2026-12-16。本文包括本机统一入口及生产环境的单域配置。</p>
 <h2 id="deploy-本机综合平台">本机综合平台</h2>
 <p>在解压后的项目根目录准备两套 Python 环境。此处以 Python 3.13 为部署基准。企业库使用独立依赖，报告工作区由平台按账号从报告环境启动。</p>
 <pre><code class="language-bash">python3.13 -m venv .venv
@@ -1024,16 +1024,9 @@ python3.13 -m venv .venv-enterprise
 ./启动工作台.command
 </code></pre>
 <p>Windows 可将前两条改为 <code>py -3.13 -m venv .venv</code> 和 <code>py -3.13 -m venv .venv-enterprise</code>，安装命令对应替换为 <code>.\.venv\Scripts\python.exe</code> 与 <code>.\.venv-enterprise\Scripts\python.exe</code>，随后运行 <code>启动工作台-Windows.cmd</code>。Linux 开发机可直接运行 <code>.venv/bin/python tools/run_workbench.py</code>。浏览器访问 <code>http://127.0.0.1:8765/</code>。生产服务器按文末「综合平台按单域部署」配置独立实例。</p>
-<h2 id="deploy-本机独立资料库">本机独立资料库</h2>
-<p>不要使用旧Demo的<code>.venv</code>启动企业服务。新环境从<code>requirements-enterprise.txt</code>安装，避免带入云端编排/追踪SDK。原报告工作台继续使用原环境。</p>
-<pre><code class="language-bash">python3 -m venv .venv-enterprise
-.venv-enterprise/bin/python -m pip install --upgrade pip
-.venv-enterprise/bin/python -m pip install -r requirements-enterprise.txt -c deploy/enterprise/constraints-20261211.txt
-.venv-enterprise/bin/python tools/enterprise_check.py
-./启动独立企业资料库.command
-</code></pre>
-<p>选internal（8871）或commercial（8872）。当前开发资料在仓库忽略目录<code>.enterprise/&lt;realm&gt;/data</code>；启动器优先继续此实例。新机器默认在用户Application Support中创建新库，可用ENTERPRISE_HOME指定根目录，不自动搬迁旧项目。管理员凭据在对应keys/storage.admin.json，首次使用后建立登录名密码；设置密码会使初始化凭据失效。不要把凭据发到聊天、写进网址或推到GitHub。</p>
-<p>Windows先在解压后的项目目录打开PowerShell，用<code>py -3.13 -m venv .venv-enterprise</code>及<code>.venv-enterprise\Scripts\python -m pip install -r requirements-enterprise.txt</code>，然后运行<code>启动独立企业资料库.ps1</code>。Windows额外安装tzdata支持北京时间；准备模型时将下文<code>.venv-enterprise/bin/python</code>替换为<code>.venv-enterprise\Scripts\python.exe</code>。PowerShell执行策略由公司管理员管理，不建议为此关闭系统安全策略。浏览器客户端本身不需要安装Python。</p>
+<h2 id="deploy-登录与数据目录">登录与数据目录</h2>
+<p>工作台自动管理后台服务。登录页的「企业内部账号」对应 <code>internal</code>，「订阅账号」对应 <code>commercial</code>。本机使用同一个网址，无需另开资料库。</p>
+<p>各域的数据位于平台数据根目录下的 <code>&lt;realm&gt;/data</code>，管理员初始化凭据位于对应的 <code>&lt;realm&gt;/keys/storage.admin.json</code>。设置密码后初始化凭据失效。请勿将凭据写入网址、聊天或 Git 仓库。</p>
 <p>原件转换需要本机安装LibreOffice、FFmpeg、dwg2dxf，或使用附带Docker构建环境。SAFETY_OFFICE_PATH、ENTERPRISE_FFMPEG、ENTERPRISE_FFPROBE、ENTERPRISE_DWG2DXF可以指定程序路径。本机已安装并实测，其他机器不能假设跟开发电脑一样。</p>
 <h2 id="deploy-离线模型准备">离线模型准备</h2>
 <p>在允许联网的准备机器只下载公开模型：</p>
@@ -1061,10 +1054,10 @@ python3.13 -m venv .venv-enterprise
 <h2 id="deploy-综合平台按单域部署">综合平台按单域部署</h2>
 <p>正式部署分别在公司内网和对外服务器准备专用系统账号、运行目录、密钥、模型及 HTTPS 反代。应用监听回环地址。示例命令分别在各自服务器执行。</p>
 <pre><code class="language-bash">COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
-  --realm internal --port 8871 --enterprise-home /srv/anshe-internal/kb \
+  --realm internal --enterprise-home /srv/anshe-internal/kb \
   --report-data /srv/anshe-internal/reports
 COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
-  --realm commercial --port 8872 --enterprise-home /srv/anshe-commercial/kb
+  --realm commercial --enterprise-home /srv/anshe-commercial/kb
 </code></pre>
 <p>内外服务器只部署各自域的数据和密钥。本机 <code>--realm local</code> 联合调试入口限于直接回环访问。商用机器使用自己单独的存储、报告目录和模型。两侧从政府来源各自采集。独立资料库服务部署商用 API 时，使用该实例自己的数据库与商业 API 密钥。使用同一目录时，只让一个资料库进程负责写入和任务调度，避免综合入口拉起的库进程与独立入口同时操作。</p>
 <p>综合平台的单域入口可以配置 <code>ANSHE_PLATFORM_TRUSTED_PROXY</code> 为受控反向代理的固定 IP。代理应覆盖用户提交的 <code>X-Forwarded-For</code> 并写入单个经过网关核验的客户端 IP。配置缺省、IP 未受信或标头出现多值时，平台使用直连 IP 计入登录频率和审计。联合调试入口会拒绝常见代理请求标头。</p></section><section id="environment"><h1 id="environment-环境配置手册">环境配置手册</h1>
@@ -1559,7 +1552,7 @@ COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
 </tr>
 </tbody>
 </table></div></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
-<p>2026-12-12，本机开发验收。测试机器为macOS/Apple Silicon，Python3.13；内部8871、商用8872。当前不表示Windows/Linux生产环境或最终服务器验收完成。</p>
+<p>2026-12-12 在 macOS / Apple Silicon、Python 3.13 上分别测试了内部库和商用库。当前启动方式见<a href="#platform">综合平台使用说明</a>。当前不表示Windows/Linux生产环境或最终服务器验收完成。</p>
 <h2 id="tests-自动检查">自动检查</h2>
 <ul>
 <li>原报告工作台及新资料库全量回归：373项通过（其中独立企业模块43项）；结果仅覆盖当次代码与数据。</li>

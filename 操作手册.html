@@ -113,7 +113,8 @@ nav{max-height:calc(100vh - 56px);overflow-y:auto}nav ul{list-style:none;padding
 <p>日常流程：启动 → 选择项目和模型 → 上传并读取 → 核对资料 → 确认目录 → 逐小节编写、暂存与锁定 → 保存本轮版本 → 检查并组装总稿 → 下载和人工审核。</p>
 <p>仅更新网页样式或脚本时，保存正在编辑的内容后刷新即可；后台程序或依赖更新时，等待任务结束、保存编辑，再按部署方式重启服务。不要在生成中强行停止后台。</p>
 <h2 id="1-启动与进入工作台">1 启动与进入工作台</h2>
-<p>Windows 首次使用时，双击 <code>初始化Windows环境.cmd</code> 安装项目独立依赖；以后双击 <code>启动工作台-Windows.cmd</code>，等待浏览器打开。结束使用前先保存编辑、等待当前任务完成，再双击 <code>停止工作台-Windows.cmd</code>。</p>
+<p>首次安装请按项目 README 准备报告环境 <code>.venv</code> 和企业库环境 <code>.venv-enterprise</code>。工作台自动管理后台服务，内部员工和订阅用户在同一登录页选择账号类型。</p>
+<p>Windows 双击 <code>启动工作台-Windows.cmd</code>，等待浏览器打开。结束使用前先保存编辑、等待当前任务完成，再双击 <code>停止工作台-Windows.cmd</code>。</p>
 <p>macOS 在 Finder 中进入项目目录，双击 <code>启动工作台.command</code>；结束使用时双击 <code>停止工作台.command</code>。</p>
 <p>若浏览器未自动打开，访问 <code>http://127.0.0.1:8765</code>。更新后请刷新页面。电脑重启或退出系统登录后，下次使用需再次启动工作台。无需保持聊天或 Codex 开启。</p>
 <p><code>127.0.0.1</code> 仅指当前这台电脑。同事共用需要公司服务器地址，不能把这个本机网址直接当作公司共享地址。</p>
