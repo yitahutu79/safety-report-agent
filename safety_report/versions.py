@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import zipfile
 
 
 def version_id():
@@ -31,6 +32,20 @@ def history(target):
     return sorted(result, key=lambda r: r['created_at'], reverse=True)
 
 
+def has_draft_placeholders(docx):
+    """Only re-render legacy snapshots whose export replaced draft content."""
+    from xml.etree import ElementTree
+
+    with zipfile.ZipFile(docx) as archive:
+        root = ElementTree.fromstring(archive.read('word/document.xml'))
+    text = ''.join(root.itertext())
+    return any(marker in text for marker in (
+        '本章未通过生成检查，本次导出不包含旧版正文。',
+        '本章尚未生成。请在工作台按章补写后',
+        '本章尚待补充项目资料。',
+    ))
+
+
 def load_report(target, ident=None):
     if ident is None:
         working=load_working(target)
@@ -47,9 +62,22 @@ def referenced_sources(report):
     return [{k:e[k] for k in fields if k in e} for e in report.get('evidence',[]) if e.get('id') in ids]
 
 
+def chapter_review(section):
+    notes = list(section.get('review', []))
+    error = section.get('generation_error')
+    if error or section.get('needs_rewrite') or section.get('generation_status') == 'failed':
+        reason = str(error or '本章未通过生成检查')
+        notes.insert(0, '待复核，已保留草稿内容。' + reason)
+    elif section.get('generation_status') == 'not_generated':
+        notes.insert(0, '本章尚未生成，已保留手工添加的内容。')
+    elif not any(section.get(key) for key in ('paragraphs', 'tables', 'figures')):
+        notes.insert(0, '本章暂无正文，请核对是否需要补充。')
+    return notes
+
+
 def audit(report):
     return {'unconfirmed_fields': report.get('unconfirmed_fields', []),
-        'chapters': [{'title': s['title'], 'missing': s.get('missing', []), 'review': s.get('review', [])} for s in report['sections']],
+        'chapters': [{'title': s['title'], 'missing': s.get('missing', []), 'review': chapter_review(s)} for s in report['sections']],
         'structure_changes': report.get('structure_changes', []),
         'appendix_manifest':report.get('appendix_manifest',{}),
         'pagination':report.get('pagination',{}),

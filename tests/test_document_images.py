@@ -57,10 +57,12 @@ def test_pdf_embedded_images_and_vector_original_page_fallback(tmp_path):
     assert len(page)==1 and page[0]['kind']=='page'
 
 
-def test_insert_move_and_export_matches_paragraph_anchor_and_subsection(tmp_path):
+@pytest.mark.parametrize("status", ["completed", "failed", "not_generated"])
+def test_insert_move_and_export_matches_paragraph_anchor_and_subsection(tmp_path, status):
     (tmp_path/'uploads').mkdir();make_docx(tmp_path/'uploads'/'source.docx');f=file();item=images.catalog(tmp_path,f)['items'][0];old=report()
     data={'section_id':'1','heading':'1.1 工艺','paragraph_index':0,'paragraph_text':'图前的工艺说明。','caption':'工艺流程图'}
     result=images.insert(old,item,data);assert not old['sections'][0].get('figures')
+    result['sections'][0]['generation_status']=status
     figures=assets.resolve_figure_placements(result,images.collect(tmp_path,result,[f]))[0]
     out=tmp_path/'out.docx';server.write_docx(result,{},out,figures)
     with zipfile.ZipFile(out) as z:

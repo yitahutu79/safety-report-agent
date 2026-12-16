@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 def find_engine():
     configured=os.environ.get('SAFETY_OFFICE_PATH')
     if configured:return str(Path(configured)) if Path(configured).is_file() else None
-    candidates=[shutil.which('soffice'),shutil.which('libreoffice'),'/Applications/LibreOffice.app/Contents/MacOS/soffice']
+    candidates=[shutil.which('soffice'),shutil.which('libreoffice'),'/Applications/LibreOffice.app/Contents/MacOS/soffice',str(Path.home()/'Applications/LibreOffice.app/Contents/MacOS/soffice')]
     for root in (os.environ.get('PROGRAMFILES'),os.environ.get('PROGRAMFILES(X86)')):
         if root:candidates.append(str(Path(root)/'LibreOffice/program/soffice.exe'))
     return next((str(c) for c in candidates if c and Path(c).is_file()),None)

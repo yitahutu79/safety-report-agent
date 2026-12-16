@@ -1,0 +1,149 @@
+# 接口 API 文档
+
+## 入口和鉴权
+
+| 入口 | 调用身份 | 路由 |
+| --- | --- | --- |
+| 综合平台 | 浏览器登录后的同源会话 Cookie | `/api/platform/*`、`/api/projects/*`、`/workspace/library/api/*` |
+| 独立资料库及商用 API | 当前域的 `Authorization: Bearer <凭据>` | 下文「独立资料库接口」 |
+| 支付异步通知 | 支付平台验签及订单核对 | 商用域的 `POST /api/payment/notify` |
+
+综合平台按已认证会话选择安全域。浏览器调用资料接口时，把独立资料库路径加上 `/workspace/library` 前缀，例如 `/workspace/library/api/documents`。外部业务系统使用单独部署的商用 API，凭据由对应商用账号在「账号设置」生成。
+
+## 综合平台与报告
+
+除文件上传和下载外，表内写入接口使用 JSON。下表中的 `{pid}` 为当前用户项目编号。后台编写或资料读取返回 202 时，轮询该项目的 `busy`、`current_operation` 和 `error`。
+
+| 方法和路径 | 请求与结果 |
+| --- | --- |
+| GET `/api/platform/login-options` | 当前入口的 `realms` 数组和 `registration_enabled` 开关。 |
+| POST `/api/register` | 匿名注册，固定发往商用域。仅接收 `username` 和 `password`。成功返回 201，随后使用 `commercial` 登录。 |
+| POST `/api/login` | 填 `realm`、`username`、`password`，首次初始化登录可填 `realm` 与 `credential`。成功后设置 HttpOnly 会话。 |
+| GET `/api/platform/me` | `id`、`name`、`realm`、`role`、`report_access` 等当前会话信息。 |
+| GET `/api/platform/isolation` | 主管理员查看部署模式及可见域存储就绪状态。 |
+| POST `/api/logout` | JSON 空对象即可请求退出。 |
+| GET `/api/report-types` | 可选报告类型，以返回的类型值创建项目。 |
+| GET、POST `/api/projects` | 列出当前工作区项目；新建传入 `name`、可选的 `report_type`。 |
+| GET `/api/projects/{pid}` | 项目进度、文件、基础字段、当前版本或问题。 |
+| POST `/api/projects/{pid}/upload?name=...` | 原文件字节，文件名 URL 编码，单次上限 80,000,000 字节。支持可选 `role`。 |
+| POST `/api/projects/{pid}/analyze` | 提交项目资料读取，按进度轮询。 |
+| POST `/api/projects/{pid}/facts` | 提交完整 `fields` 数组，保持服务器返回的字段顺序和键。 |
+| POST `/api/projects/{pid}/preflight` 或 `/generate` | 检查或编写所选章/小节。编写可传 `chapter_ids`、`instructions`、`model_id`，局部写作传当前版本及选定小节范围。 |
+| POST `/api/projects/{pid}/cancel` | 请求停止当前正在执行的操作。 |
+| GET `/api/projects/{pid}/report` | 查看报告、引用索引和审核状态。可传 `version` 查看对应历史版本。 |
+| POST `/api/projects/{pid}/save-working` | 用 `base_version` 将当前编辑暂存提交为可下载版本。 |
+| GET `/api/projects/{pid}/download/report.docx` | 下载已保存版本；可通过 `version` 选择历史版本。 |
+
+## 客户注册
+
+两个入口均从根路径调用 `POST /api/register`，无需凭证。请求为 JSON 对象，登录名去除首尾空白后长度为 2–80 个字符，不接受内嵌空白或控制字符。密码为 12–256 位，不可全为空白或与登录名相同。确认密码只在前端比对。不可提交角色、期限、所属域或套餐。
+
+返回 201 和 `{"ok":true,"activation_required":true}`。注册接口不签发登录凭证。`activation_required` 表示使用付费功能需要开通。新账号登录后，综合入口 `GET /api/platform/me` 返回 `report_access=true`、`free_tier=true`。独立资料库 `GET /api/status` 返回 `free_tier=true`，不进入 `billing_only` 模式。开通后重新请求相应接口刷新权限。
+
+免费账号可创建项目、编写和保存版本、预览获准的公开资料及调用 `POST /api/search`。可订阅后下载的原件在文档列表中标注 `permission=preview` 和 `download_requires_subscription=true`。综合入口的 `GET /api/projects/{pid}/download/*`、`POST /api/projects/{pid}/knowledge-qa` 及资料库的 `GET /api/download`、`POST /api/ask`、`POST /api/compose` 在未开通时返回 HTTP 402 和 `code=subscription_required`。综合入口代理资料库时需加 `/workspace/library` 前缀。客户端应保留编辑状态和提问，开通后由用户重新发起。
+
+参数错误或登录名不可用返回 400。内部域、未初始化或关闭注册返回 404。每个来源 IP 在 300 秒内最多提交 5 次，超出后返回 429，按 Retry-After 提示重试。
+
+## 独立资料库接口
+
+除登录选项、注册、登录、支付通知、静态登录页外都需`Authorization: Bearer <当前域凭据>`。禁止把token放URL。本机响应no-store，无跨域CORS。
+
+| 路径 | 方法 | 主要参数/用途 |
+| --- | --- | --- |
+| /api/login-options | GET | 当前入口是否开放自助注册，返回 registration_enabled |
+| /api/register | POST | 商用客户注册，字段及状态码见客户注册小节 |
+| /api/login、/api/logout、/api/me | POST/POST/GET | username/password；撤销会话；本人信息 |
+| /api/password、/api/model | POST、GET/POST | 设置登录；主账户配置独立内网模型 |
+| /api/status | GET | 当前realm、适配器状态、模型/支付配置状态 |
+| /api/documents、/api/categories | GET、GET/POST | 筛选q/department/status/classification/category_id；分类name/parent_id/category_id |
+| /api/bulk-update、/api/export-files | POST | files数组按明确ID批量更新（1—10份）；主管理员ids导出ZIP（1—20份、合计200MB） |
+| /api/upload-video | POST | 仅内部管理员或本部门管理员。查询参数 name、department、可选 id，二进制请求体，须提供 Content-Length，最大 512000000 字节。202 返回解析任务编号，进度及统计见 /api/jobs |
+| /api/upload | POST | name、content_base64、department、classification、可选id更新、metadata；<=200MB；返回任务ID |
+| /api/approve、/api/batch-documents | POST | id；ids/action(approve/retire/delete/restore/category)/category_id |
+| /api/grants?id=文件ID | GET | 文件管理者查看管辖范围内的显式授权，返回账号 ID 到权限值的映射 |
+| /api/grants、/api/batch-grants | POST | document_id/user_id/mode；ids/user_ids/mode |
+| /api/page、/api/video、/api/download | GET | id、revision、page 或 offset。视频 seconds 可选 15 或 120，默认 120。分别返回水印图、带水印片段或另行鉴权的原件 |
+| /api/frame-text | GET | id、page、revision，需原文读取权限，返回当前帧的本地 OCR 结果和修订号 |
+| /api/video-match | POST | 查询参数 id，正文 query 和 revision，需原文读取权限。返回 matches 数组，每项含原始 blocks 的零基索引及文字匹配、同音候选或近似候选标签 |
+| /api/preview | GET | id、可选 revision。原文读取权限。返回 blocks 和 watermark，带视频统计的版本另含 revision、video（frame_times 抽帧秒数、frames、interval、ocr、subtitle_tracks、subtitles、speech 等）。每条文本的 locator 记录起始时间和来源类型 |
+| /api/preview-status | GET | id，返回当前 revision、text_access。无访问权限返回 403 |
+| /api/reading-guide | GET | id，公开法规的解读、行业、日期与计数。全文权限包含 scenarios、compliance_checks、mandatory_clauses、risk_prompts、emergency_matches，关联预案按本库可见性过滤。仅预览时不返回原文和快照编号。仅问答、禁止访问均拒绝 |
+| /api/updates | GET | 仅本域主账户，返回最近 100 条发生变化的快照及可关联的文档修订号 |
+| /api/offboard | POST | 内部域，传员工 id。返回 grants、sessions、keys、jobs 回收数量。部门管理员限本部门普通员工 |
+| /api/history、/api/compare、/api/rollback | GET/GET/POST | id；before/after；id/revision恢复成新修订 |
+| /api/metadata | GET/POST | id及来源/版本/状态/适用范围；写入形成新修订待审 |
+| /api/search、/api/ask、/api/compose | POST | query、filters(ids/category_id/department/classification/filename/extension/industry/validity/match)，compose.task为summary/interpret/plan；async为true时持久任务 |
+| /api/jobs、/api/job-result、/api/cancel-job | GET/GET/POST | 当前账号任务；id读取加密暂存的已完成结果；id停止 |
+| /api/evaluate | POST | k、cases:[{query,relevant_documents:[文件ID]}]；返回文档级Precision/Recall@K和MRR |
+| /api/feeds、/api/check-feed、/api/feed-recommendations | GET/POST、POST、GET | name/url/kind/enabled/feed_id；id立即检查；官方来源推荐 |
+| /api/regulation-topics | GET | 主管理员查看法规主题和库内更新线索 |
+| /api/snapshots、/api/snapshot | GET | feed_id列表；id安全文本快照，不执行上游HTML |
+| /api/users、/api/account、/api/role | GET/POST、POST、POST | 用户CRUD中的创建/列表/禁用/期限/角色；部门受限 |
+| /api/api-keys、/api/revoke-key | GET/POST、POST | label/scopes/expires；id撤销；只在创建时返回明文 |
+| /api/organizations、/api/members | GET/POST、POST | name/seats；oid/name/expires；主账户席位受套餐限制 |
+| /api/plans、/api/orders、/api/subscription、/api/checkout | GET/POST、GET/POST、GET、POST | 套餐/订单/当前订阅；id生成支付URL，不据此判定到账 |
+| /api/payment/notify | POST表单 | 支付平台RSA2签名通知；仅配置商户后开放 |
+| /api/audit、/api/audit-export、/api/audit-verify | GET | 最近一万条、当前域导出、HMAC 日志链校验 |
+| /api/statistics、/api/notices、/api/messages | GET、GET/POST、GET/POST | 实际统计、公告与本人留言；/api/reply-message为主账户回复 |
+
+API scope：search、ask、preview、download、documents、manage。scope只收窄账号权限，不能凭download scope越过文件授权。错误400表示参数/依赖等可修正问题，403权限/期限/来源不符合，429限流。后台长任务失败原因在operations记录中，不用反复盲点提交。
+
+### 文件权限和审计
+
+- 文件权限值为 `deny`、`preview`、`download`、`qa`。每次批量最多 500 个文件与用户组合。授权对象为普通员工或商用客户，管理员按角色和部门确定权限。
+- `preview` 只允许当前启用版本的 `/api/page` 与 `/api/video` 带水印视图。普通检索仅返回定位信息。`/api/preview` 是兼容的结构化原文接口，与版本、对比和完整元数据一样需要原文权限。API 凭据还须包含 download 及相应路由范围。
+- `qa` 只可通过 `/api/ask` 获取概括和引用定位。`/api/compose` 和报告取材不使用仅预览或仅问答文件。异步结果在读取时复核授权与来源修订。
+- 主账户请求 `GET /api/audit-export?format=csv&all=1` 可获取带 UTF-8 BOM 的完整 CSV。JSON 分页使用 `after` 和 `limit`，每次至多 5000 行。后续请求将首次响应的 `through` 原值传回，并以 `next_cursor` 作为新的 `after`，防止导出过程中的新请求延长结果集。返回空行集或游标达到上界即可停止。
+
+## 对接示例
+
+先通过商用测试账号开通只读范围，并使环境变量从受控位置读取凭据。本例向当前域发起检索。
+
+```bash
+curl --fail-with-body "$AN_SHE_API/api/search" \
+  -H "Authorization: Bearer $AN_SHE_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"query":"工贸企业重大事故隐患判定标准","filters":{"classification":"public_regulation"}}'
+```
+
+检索响应从 `results` 读取候选。同步问答传 `{"query":"…"}`，返回 `paragraphs`、`missing`、`sources`、`validity_warnings`。`paragraphs[].evidence_ids` 对应 `sources[].id`，引用包含文件、位置、所属库及可核对条款。异步问答传 `"async":true`，拿到任务 ID 后在 `GET /api/jobs` 查状态，完成后从 `GET /api/job-result?id=...` 的 `documents` 读取结果。下架、修订或授权取消后，应重新核对任务结果能否读取。
+
+报告接口的无会话访问返回 401。服务错误处理中应保留 HTTP 状态、任务 ID 与业务错误文本，避免将凭据、个人信息或文档原文写入客户对接日志。
+
+## 组合检索和预览复核
+
+`POST /api/search` 每次最多返回 20 条，匹配和排序均在本账号有权检索的资料中进行。以下请求不调用问答模型。
+
+```json
+{
+  "query": "重大事故隐患",
+  "limit": 20,
+  "filters": {
+    "classification": "public_regulation",
+    "filename": "工贸",
+    "extension": "docx",
+    "industry": "工贸",
+    "match": "phrase"
+  }
+}
+```
+
+- `hybrid` 为智能检索，`phrase` 为完整短语，`all` 要求同一片段包含全部以空格分隔的词。全文模式先统一全半角、大小写和空白。分类包含后代分类。
+- `/api/preview-status` 和 `/api/reading-guide` 需 preview 范围。读取法规原文还要求可下载及 download 范围。预览专用结果仅含文件和定位等必要信息，问答专用资料不会出现在全文检索结果里。
+- `POST /api/offboard` 传入 `{"id":"员工编号"}`。该接口及 `GET /api/updates` 使用 API 密钥时要求 manage 范围，并继续核对管理角色和部门。离职回收只适用于内部域。
+- 正文读取触发限频返回 HTTP 429，按 Retry-After 提示等待再重试。预览复核被拒绝时应关闭原件，停止播放并释放预览地址。
+
+## 综合平台任务与安全中心
+
+同源登录会话由综合网关校验，账号域与个人项目目录只从会话推导。下表的项目和文件编号分别为 24 位与 16 位小写十六进制。
+
+| 方法与路径 | 访问范围和内容 |
+| --- | --- |
+| GET /api/platform/security-center | 仅主管理员。返回 storage、allowed、grants、events、tests、timestamp。仅本机联合模式的内部主管理员额外获得商用库汇总。日志、权限仅本域。 |
+| GET /api/platform/project-center | 当前账号活动项目中的文件、任务与历史生成版本。共享库任务由 /workspace/library/api/jobs?offset=0 以每页 100 条补充。 |
+| POST /api/platform/project-file/{pid}/{fid}/video-match | 当前项目视频中文关键词匹配，正文 query，返回 matches |
+| GET /api/platform/project-file/{pid}/{fid}/frame-text | page 从 1 开始，对当前项目视频按秒补查画面文字 |
+| GET /api/platform/project-file/{pid}/{fid}/preview | 当前项目视频的解析明细，返回 video、blocks、revision。preview-status 供预览期间检查权限。 |
+| GET /api/platform/project-file/{pid}/{fid}/page?page=1 | 带水印的 JPEG 帧，页码为整秒加 1。video?offset=0&seconds=15 返回带水印 MP4，时长选 15 或 120 秒。 |
+| POST /api/platform/project-file/{pid}/{fid}/share | 仅内部管理员。JSON 提交 sha256，服务端核对文件、账号和部门，强制内部分类。成功返回 id 和 status，重复时 duplicate 为 true。 |
+| GET /api/projects/{pid}/qa-status | 读取当前项目问答进度及结果。仅项目问答使用，发起时向 knowledge-qa 提交 scope=project 和 question，选择模型可加 model_id。 |

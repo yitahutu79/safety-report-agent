@@ -1,0 +1,288 @@
+"""Accounts, ephemeral login sessions, revocable API keys and organizations."""
+
+import hashlib, json, os, secrets, sqlite3, time
+from .enterprise_security import Forbidden, password_hash, check_password
+
+SCOPES = {"search", "ask", "preview", "download", "documents", "manage"}
+# Existing self-registered customers use the free tier until activation.
+# Zero remains an unlimited administrator-provisioned account.
+PENDING_ACTIVATION = -1
+
+
+def install_schema(store):
+    with store.connect() as c:
+        columns = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
+        for name, definition in [
+            ("username", "TEXT"),
+            ("password", "BLOB"),
+            ("org_id", "TEXT NOT NULL DEFAULT ''"),
+            ("parent_id", "TEXT NOT NULL DEFAULT ''"),
+        ]:
+            if name not in columns:
+                c.execute(f"ALTER TABLE users ADD COLUMN {name} {definition}")
+        c.executescript("""
+CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username) WHERE username IS NOT NULL;
+CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,label TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,scopes TEXT NOT NULL,expires REAL NOT NULL,disabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS organizations(id TEXT PRIMARY KEY,name TEXT NOT NULL,owner_id TEXT NOT NULL,seats INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS categories(id TEXT PRIMARY KEY,name TEXT NOT NULL,parent_id TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS document_details(document_id TEXT PRIMARY KEY,category_id TEXT NOT NULL DEFAULT '',deleted INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,title TEXT NOT NULL,content TEXT NOT NULL,audience TEXT NOT NULL,created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,author_id TEXT NOT NULL,content TEXT NOT NULL,reply TEXT NOT NULL DEFAULT '',created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,state TEXT NOT NULL,progress TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL);
+""")
+
+
+class AccountsMixin:
+    def registration_enabled(self):
+        if self.realm != "commercial" or os.environ.get("ANSHE_CUSTOMER_REGISTRATION", "1") != "1":
+            return False
+        with self.connect() as c:
+            return bool(c.execute("SELECT 1 FROM users WHERE role='superadmin' LIMIT 1").fetchone())
+
+    def register_customer(self, values, ip="", device=""):
+        if not self.registration_enabled():
+            raise Forbidden("当前入口未开放订阅注册")
+        if set(values) != {"username", "password"}:
+            raise ValueError("注册只需填写登录名和密码")
+        username, password = values["username"], values["password"]
+        if not isinstance(username, str) or not 2 <= len(username.strip()) <= 80:
+            raise ValueError("登录名需 2–80 个字符")
+        username = username.strip()
+        if not username.isprintable() or any(ch.isspace() for ch in username):
+            raise ValueError("登录名不能包含空格或控制字符")
+        if not isinstance(password, str) or not password.strip() or password == username:
+            raise ValueError("密码不能为空或与登录名相同")
+        digest = password_hash(password)
+        uid = secrets.token_hex(16)
+        try:
+            with self.connect() as c:
+                # One atomic insert. No initial access token, department, seat or plan.
+                c.execute(
+                    """INSERT INTO users(id,name,username,password,token_hash,role,department,expires)
+                       VALUES(?,?,?,?,?,'customer','',?)""",
+                    (uid, username, username, digest, secrets.token_hex(32), PENDING_ACTIVATION),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("该登录名不可用，请换一个或返回登录") from exc
+        self.audit(uid, "customer_register", uid, ip=ip, device=device)
+        return {"ok": True, "activation_required": True}
+
+    def set_password(self, actor, uid, username, password):
+        if actor["id"] != uid:
+            if actor["role"] == "department_admin":
+                with self.connect() as c:
+                    target = c.execute(
+                        "SELECT role,department FROM users WHERE id=?", (uid,)
+                    ).fetchone()
+                if (
+                    not target
+                    or target["role"] != "employee"
+                    or target["department"] != actor["department"]
+                ):
+                    raise Forbidden("不能重置此账号")
+            else:
+                self.admin(actor)
+        if not isinstance(username, str) or not 2 <= len(username.strip()) <= 80:
+            raise ValueError("登录名需2—80字")
+        digest = password_hash(password)
+        with self.connect() as c:
+            if not c.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone():
+                raise ValueError("账号不存在")
+            c.execute(
+                "UPDATE users SET username=?,password=?,token_hash=? WHERE id=?",
+                (
+                    username.strip(),
+                    digest,
+                    hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+                    uid,
+                ),
+            )
+            c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+        self.audit(actor["id"], "password_reset", uid)
+
+    def login(self, username, password):
+        with self.connect() as c:
+            u = c.execute(
+                "SELECT * FROM users WHERE username=?", (username,)
+            ).fetchone()
+        # Constant expensive path also for unknown usernames.
+        valid = check_password(password, u["password"] if u else b"0" * 48)
+        if not u or not valid or u["disabled"]:
+            raise Forbidden("登录失败，请核对账号、密码及有效期")
+        token = "session_" + secrets.token_urlsafe(32)
+        expiry = time.time() + 8 * 3600
+        with self.connect() as c:
+            c.execute("DELETE FROM sessions WHERE expires<?", (time.time(),))
+            c.execute(
+                "INSERT INTO sessions VALUES(?,?,?)",
+                (hashlib.sha256(token.encode()).hexdigest(), u["id"], expiry),
+            )
+        self.audit(u["id"], "login")
+        return {"token": token, "expires": expiry, "name": u["name"], "role": u["role"]}
+
+    def logout(self, u, token):
+        with self.connect() as c:
+            c.execute(
+                "DELETE FROM sessions WHERE token_hash=?",
+                (hashlib.sha256(token.encode()).hexdigest(),),
+            )
+        self.audit(u["id"], "logout")
+
+    def create_api_key(self, u, label, scopes, expires):
+        if not isinstance(scopes, list) or not scopes or not set(scopes) <= SCOPES:
+            raise ValueError("API权限范围无效")
+        if u.get("_scopes") is not None and not set(scopes) <= set(u["_scopes"]):
+            raise Forbidden("API密钥不能扩大现有权限")
+        if "manage" in scopes and u["role"] != "superadmin":
+            raise Forbidden("管理范围仅主账户可授予")
+        expires = float(expires)
+        if not time.time() < expires <= time.time() + 366 * 86400:
+            raise ValueError("API凭据有效期应在一年以内")
+        token = "api_" + secrets.token_urlsafe(32)
+        kid = secrets.token_hex(16)
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO api_keys VALUES(?,?,?,?,?,?,0)",
+                (
+                    kid,
+                    u["id"],
+                    str(label)[:100],
+                    hashlib.sha256(token.encode()).hexdigest(),
+                    json.dumps(scopes),
+                    expires,
+                ),
+            )
+        self.audit(u["id"], "api_key_create", kid)
+        return {"id": kid, "token": token, "scopes": scopes, "expires": expires}
+
+    def api_keys(self, u):
+        with self.connect() as c:
+            return [
+                dict(r)
+                for r in c.execute(
+                    "SELECT id,label,scopes,expires,disabled FROM api_keys WHERE user_id=?",
+                    (u["id"],),
+                )
+            ]
+
+    def revoke_api_key(self, u, kid):
+        with self.connect() as c:
+            key = c.execute(
+                "SELECT user_id FROM api_keys WHERE id=?", (kid,)
+            ).fetchone()
+            if not key or (key["user_id"] != u["id"] and u["role"] != "superadmin"):
+                raise Forbidden("密钥不可访问")
+            c.execute("UPDATE api_keys SET disabled=1 WHERE id=?", (kid,))
+        self.audit(u["id"], "api_key_revoke", kid)
+
+    def organization(self, u, name, seats):
+        if u["role"] != "superadmin":
+            sub = self.subscription(u)
+            if (
+                u["role"] != "customer"
+                or u.get("parent_id")
+                or not sub
+                or sub["expires"] <= time.time()
+            ):
+                raise Forbidden("需要有效企业订阅")
+            seats = min(int(seats), json.loads(sub["entitlements"]).get("seats", 1))
+            with self.connect() as c:
+                if c.execute(
+                    "SELECT 1 FROM organizations WHERE owner_id=?", (u["id"],)
+                ).fetchone():
+                    raise ValueError("主账户已有企业空间，请在现有空间管理成员")
+        if not 1 <= int(seats) <= 1000:
+            raise ValueError("组织席位需1—1000")
+        oid = secrets.token_hex(16)
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO organizations VALUES(?,?,?,?)",
+                (oid, str(name)[:120], u["id"], int(seats)),
+            )
+        self.audit(u["id"], "organization_create", oid)
+        return {"id": oid}
+
+    def add_org_member(self, u, oid, name, expires):
+        if self.realm != "commercial":
+            raise ValueError("企业客户子账号仅商用域适用")
+        with self.lock, self.connect() as c:
+            org = c.execute("SELECT * FROM organizations WHERE id=?", (oid,)).fetchone()
+            if not org or (org["owner_id"] != u["id"] and u["role"] != "superadmin"):
+                raise Forbidden("组织不可访问")
+            if c.execute(
+                "SELECT COUNT(*) FROM users WHERE org_id=? AND disabled=0", (oid,)
+            ).fetchone()[0] >= min(
+                org["seats"],
+                json.loads(self.subscription(u)["entitlements"]).get("seats", 1)
+                if u["role"] == "customer" and self.subscription(u)
+                else org["seats"],
+            ):
+                raise ValueError("组织席位已满")
+            expiry = (
+                min(float(expires), u["expires"]) if u["expires"] else float(expires)
+            )
+            result = self._create_user(c, name, "customer", "", expiry, u["plan"])
+            c.execute(
+                "UPDATE users SET org_id=?,parent_id=? WHERE id=?",
+                (oid, u["id"] if u["role"] == "customer" else "", result["id"]),
+            )
+        self.audit(u["id"], "organization_member_create", result["id"])
+        return result
+
+    def offboard(self, actor, uid):
+        """Revoke the employee identity while retaining projects and audit history."""
+        if self.realm != "internal" or actor["id"] == uid:
+            raise Forbidden("仅可回收其他内部员工的权限")
+        with self.lock, self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            target = c.execute("SELECT role,department FROM users WHERE id=?", (uid,)).fetchone()
+            if not target or target["role"] not in {"employee", "department_admin"}:
+                raise Forbidden("不允许回收此账号")
+            self.admin(actor, target["department"])
+            if target["role"] == "department_admin":
+                self.admin(actor)
+            c.execute("""UPDATE users SET disabled=1, role='employee', password=NULL,
+                         token_hash=? WHERE id=?""", (secrets.token_hex(32), uid))
+            counts = {
+                "grants": c.execute("DELETE FROM grants WHERE user_id=?", (uid,)).rowcount,
+                "sessions": c.execute("DELETE FROM sessions WHERE user_id=?", (uid,)).rowcount,
+                "keys": c.execute("UPDATE api_keys SET disabled=1 WHERE user_id=? AND disabled=0",
+                                  (uid,)).rowcount,
+                "jobs": c.execute("""UPDATE operations SET state='cancelled',updated=?,progress='离职回收，任务停止'
+                                     WHERE user_id=? AND state IN ('running','queued')""",
+                                  (time.time(), uid)).rowcount,
+            }
+        self.audit(actor["id"], "employee_offboard", json.dumps({"user_id": uid, **counts}))
+        return counts
+
+    def change_role(self, u, uid, role, department=""):
+        self.admin(u)
+        allowed = (
+            {"superadmin", "customer"}
+            if self.realm == "commercial"
+            else {"superadmin", "department_admin", "employee"}
+        )
+        if not isinstance(department, str) or len(department) > 120:
+            raise ValueError("部门名称应在120字以内")
+        if role == "department_admin" and not department.strip():
+            raise ValueError("部门管理员必须指定部门")
+        if role not in allowed:
+            raise ValueError("此部署域不支持该角色")
+        if uid == u["id"]:
+            raise ValueError("不能在当前会话更改自己的管理角色")
+        with self.connect() as c:
+            target = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+            if not target:
+                raise ValueError("账号不存在")
+            if role == "customer" and target["expires"] <= time.time():
+                raise ValueError("客户必须先设置有效期")
+            if role != target["role"] or department != target["department"]:
+                c.execute("DELETE FROM grants WHERE user_id=?", (uid,))
+            c.execute(
+                "UPDATE users SET role=?,department=? WHERE id=?",
+                (role, department, uid),
+            )
+            c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+            c.execute("UPDATE api_keys SET disabled=1 WHERE user_id=?", (uid,))
+        self.audit(u["id"], "role_change", uid + ":" + role)

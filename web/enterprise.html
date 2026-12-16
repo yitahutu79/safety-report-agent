@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>安设智编 · 企业资料库</title>
+    <link rel="stylesheet" href="/console.css" />
+  </head>
+  <body>
+    <a class="skip" href="#workspace">跳到工作区</a>
+    <div id="login-view">
+      <form id="login-form" class="login-box">
+        <img src="/assets/brand-mark.svg" width="42" height="42" alt="" />
+        <h1>企业资料库</h1>
+        <p>连接当前独立实例，管理资料与知识。</p>
+        <label
+          >登录名<input
+            name="username"
+            autocomplete="username"
+            required /></label
+        ><label
+          >密码<input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required /></label
+        ><button class="primary">登录</button>
+        <details>
+          <summary>首次使用或凭据登录</summary>
+          <p>
+            管理员首次使用启动器生成的凭据连接，在账号设置中建立登录名和密码。
+          </p>
+          <label
+            >本实例访问凭据<input
+              id="bootstrap-token"
+              type="password"
+              autocomplete="off" /></label
+          ><button type="button" id="connect">连接当前库</button>
+        </details>
+        <p id="login-error" role="alert"></p>
+      </form>
+    </div>
+    <div id="app" hidden>
+      <aside>
+        <a class="brand" href="#files"
+          ><img
+            src="/assets/brand-mark.svg"
+            width="32"
+            height="32"
+            alt=""
+          />安设智编<span>企业资料库</span></a
+        >
+        <div id="realm-label" class="realm"></div>
+        <nav aria-label="资料库功能"></nav>
+        <div class="account">
+          <strong id="account-name"></strong><span id="account-role"></span
+          ><button id="logout">退出登录</button>
+        </div>
+      </aside>
+      <main id="workspace" tabindex="-1">
+        <header>
+          <div>
+            <h1 id="page-title">资料管理</h1>
+            <p id="page-description"></p>
+          </div>
+          <button id="refresh">刷新</button>
+        </header>
+        <div id="global-message" role="status" hidden></div>
+        <div id="content"></div>
+        <footer>
+          开发测试版 · AI 输出仅供专业人员复核，法规适用、合规判断及最终定稿需人工审核。
+          <details><summary>版权与使用声明</summary>
+            原文件及引用内容的权利归各自权利人。请仅上传和使用已获授权的资料，未经授权请勿复制、公开传播或转售。
+            如需更正来源或申请下架，请通过「公告与留言」联系管理员。
+          </details>
+        </footer>
+      </main>
+    </div>
+    <dialog id="detail">
+      <div class="dialog-head">
+        <h2 id="detail-title"></h2>
+        <button id="close-detail" aria-label="关闭详情">关闭</button>
+      </div>
+      <div id="detail-content"></div>
+    </dialog>
+    <script src="/registration.js"></script>
+    <script src="/console.js"></script>
+  </body>
+</html>

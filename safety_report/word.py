@@ -104,29 +104,13 @@ def write_docx(report, profile, path, figures=()):
         basis_section = (report.get('report_type', 'facility_design') == 'facility_design'
                          and section_id == '1' and '设计依据' in section['title'] and not profile.get('paragraph_formats'))
         parts.append(paragraph(section['title'], 'BasisHeading1' if basis_section else 'Heading1'))
-        if section.get('generation_status') == 'not_generated':
-            parts.append(paragraph('本章尚未生成。请在工作台按章补写后，再导出完整报告。'))
-            for t in section.get('tables',[]):
-                if t.get('source_table_id'):
-                    parts.append(paragraph(t['caption'],'Caption'));parts.append(table(t['headers'],t['rows'],layout=t.get('source_table_layout')))
-            for location,image_parts in list(rendered_figures)+list(source_rendered.values()):
-                if location.get('section_id')==section_id:
-                    if location.get('heading') and location['heading']!=section['title']:
-                        number=re.match(r'^\d+(?:\.\d+)*',location['heading']);level=min(3,len(number.group().split('.'))) if number else 2
-                        parts.append(paragraph(location['heading'],'Heading'+str(level)))
-                    parts.extend(image_parts)
-            continue
-        if section.get('generation_status') == 'failed' or section.get('needs_rewrite') or section.get('generation_error'):
-            parts.append(paragraph('本章未通过生成检查，本次导出不包含旧版正文。请在工作台单独重试本章；失败信息见核对清单。'))
-            for location,image_parts in list(rendered_figures)+list(source_rendered.values()):
-                if location.get('section_id')==section_id:
-                    if location.get('heading') and location['heading']!=section['title']:
-                        number=re.match(r'^\d+(?:\.\d+)*',location['heading']);level=min(3,len(number.group().split('.'))) if number else 2
-                        parts.append(paragraph(location['heading'],'Heading'+str(level)))
-                    parts.extend(image_parts)
-            continue
+        # Render saved content in editor order, independently of the last generation
+        # attempt. Failure and review messages belong in the separate checklist.
         from .content_order import order_content
-        blocks=order_content(section)
+        figure_headings = {location['heading'] for location, _ in rendered_figures
+                           if location.get('section_id') == section_id and location.get('heading')
+                           and location.get('paragraph_index') is None}
+        blocks=order_content(section, figure_headings=figure_headings)
         active_heading=None
         def legacy_heading_figures(heading):
             return [image_parts for location,image_parts in rendered_figures if location.get('section_id')==section_id and location.get('heading')==heading and location.get('paragraph_index') is None]
@@ -156,7 +140,6 @@ def write_docx(report, profile, path, figures=()):
         # Legacy project figures without document-image IDs retain their declared placement.
         for location,image_parts in rendered_figures:
             if location.get('section_id')==section_id and not location.get('heading') and location.get('paragraph_index') is None:parts.extend(image_parts)
-        if not blocks:parts.append(paragraph('本章尚待补充项目资料。'))
     # 缺失项、审阅意见和证据追溯在独立 review.html / JSON 中呈现，不穿插正文。
     appendix_figures = [image_parts for location, image_parts in list(rendered_figures)+list(source_rendered.values()) if not location.get('section_id')]
     if appendix_figures:

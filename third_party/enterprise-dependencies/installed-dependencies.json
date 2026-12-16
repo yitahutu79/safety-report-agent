@@ -1,0 +1,191 @@
+[
+  {
+    "name": "qdrant-client",
+    "version": "1.20.1",
+    "license": "Apache-2.0",
+    "project_urls": [
+      "Homepage, https://github.com/qdrant/qdrant-client",
+      "Repository, https://github.com/qdrant/qdrant-client"
+    ],
+    "license_files": [
+      "qdrant-client/LICENSE"
+    ]
+  },
+  {
+    "name": "fastembed",
+    "version": "0.9.1",
+    "license": "Apache-2.0",
+    "project_urls": [
+      "Homepage, https://github.com/qdrant/fastembed",
+      "Repository, https://github.com/qdrant/fastembed"
+    ],
+    "license_files": [
+      "fastembed/LICENSE",
+      "fastembed/NOTICE"
+    ]
+  },
+  {
+    "name": "rapidocr",
+    "version": "3.10.1",
+    "license": "Apache-2.0",
+    "project_urls": [
+      "Documentation, https://rapidai.github.io/RapidOCRDocs",
+      "Changelog, https://github.com/RapidAI/RapidOCR/releases"
+    ],
+    "license_files": [
+      "rapidocr/LICENSE",
+      "rapidocr/MODEL_LICENSES.md"
+    ]
+  },
+  {
+    "name": "cryptography",
+    "version": "51.0.1",
+    "license": "Apache-2.0 OR BSD-3-Clause",
+    "project_urls": [
+      "changelog, https://cryptography.io/en/latest/changelog/",
+      "documentation, https://cryptography.io/",
+      "homepage, https://github.com/pyca/cryptography",
+      "issues, https://github.com/pyca/cryptography/issues",
+      "source, https://github.com/pyca/cryptography/"
+    ],
+    "license_files": [
+      "cryptography/LICENSE",
+      "cryptography/LICENSE.APACHE",
+      "cryptography/LICENSE.BSD"
+    ]
+  },
+  {
+    "name": "pypdf",
+    "version": "6.21.4",
+    "license": "BSD-3-Clause",
+    "project_urls": [
+      "Bug Reports, https://github.com/py-pdf/pypdf/issues",
+      "Changelog, https://pypdf.readthedocs.io/en/latest/meta/CHANGELOG.html",
+      "Documentation, https://pypdf.readthedocs.io/en/latest/",
+      "Source, https://github.com/py-pdf/pypdf"
+    ],
+    "license_files": [
+      "pypdf/LICENSE"
+    ]
+  },
+  {
+    "name": "pypdfium2",
+    "version": "5.15.2",
+    "license": "BSD-3-Clause, Apache-2.0, dependency licenses",
+    "project_urls": [
+      "Source, https://github.com/pypdfium2-team/pypdfium2",
+      "Tracker, https://github.com/pypdfium2-team/pypdfium2/issues",
+      "Documentation, https://pypdfium2.readthedocs.io",
+      "Changelog, https://pypdfium2.readthedocs.io/en/stable/changelog.html"
+    ],
+    "license_files": [
+      "pypdfium2/Apache-2.0.txt",
+      "pypdfium2/abseil.txt",
+      "pypdfium2/agg23.txt",
+      "pypdfium2/llvm-libc.txt",
+      "pypdfium2/catapult.txt",
+      "pypdfium2/cpu_features.txt",
+      "pypdfium2/libunwind.txt",
+      "pypdfium2/libgcc_and_libstdc++.txt",
+      "pypdfium2/dragonbox-Apache2-LLVM.txt",
+      "pypdfium2/dragonbox-Boost.txt",
+      "pypdfium2/fast_float.txt",
+      "pypdfium2/freetype.txt",
+      "pypdfium2/harfbuzz.txt",
+      "pypdfium2/highway.txt",
+      "pypdfium2/icu.txt",
+      "pypdfium2/lcms.txt",
+      "pypdfium2/libjpeg_turbo.ijg",
+      "pypdfium2/libjpeg_turbo.md",
+      "pypdfium2/libopenjpeg.txt",
+      "pypdfium2/libpng.txt",
+      "pypdfium2/libtiff.txt",
+      "pypdfium2/brotli.txt",
+      "pypdfium2/libyuv.txt",
+      "pypdfium2/musl.txt",
+      "pypdfium2/pdfium-binaries.txt",
+      "pypdfium2/pdfium.txt",
+      "pypdfium2/simdutf.txt",
+      "pypdfium2/bigint.txt",
+      "pypdfium2/fdlibm.txt",
+      "pypdfium2/fp16.txt",
+      "pypdfium2/inspector_protocol.txt",
+      "pypdfium2/strongtalk.txt",
+      "pypdfium2/v8.txt",
+      "pypdfium2/zlib.txt",
+      "pypdfium2/Apache-2.0.txt",
+      "pypdfium2/BSD-3-Clause.txt",
+      "pypdfium2/CC-BY-4.0.txt"
+    ]
+  },
+  {
+    "name": "faster-whisper",
+    "version": "1.2.1",
+    "license": "MIT",
+    "project_urls": [],
+    "license_files": [
+      "faster-whisper/LICENSE"
+    ]
+  },
+  {
+    "name": "ctranslate2",
+    "version": "4.9.2",
+    "license": "MIT",
+    "project_urls": [
+      "Documentation, https://opennmt.net/CTranslate2",
+      "Forum, https://forum.opennmt.net",
+      "Gitter, https://gitter.im/OpenNMT/CTranslate2",
+      "Source, https://github.com/OpenNMT/CTranslate2"
+    ],
+    "license_files": []
+  },
+  {
+    "name": "ezdxf",
+    "version": "1.4.5",
+    "license": "见原始许可",
+    "project_urls": [
+      "Repository, https://github.com/mozman/ezdxf",
+      "Documentation, https://ezdxf.readthedocs.io",
+      "Changelog, https://ezdxf.mozman.at/notes/#/page/changelog",
+      "Forum, https://github.com/mozman/ezdxf/discussions",
+      "Issues, https://github.com/mozman/ezdxf/issues",
+      "Website, https://ezdxf.mozman.at",
+      "Download, https://pypi.org/project/ezdxf"
+    ],
+    "license_files": [
+      "ezdxf/LICENSE"
+    ]
+  },
+  {
+    "name": "CairoSVG",
+    "version": "2.9.1",
+    "license": "LGPL-3.0-or-later",
+    "project_urls": [
+      "Documentation, https://cairosvg.org/documentation/",
+      "Code, https://github.com/Kozea/CairoSVG/",
+      "Issue tracker, https://github.com/Kozea/CairoSVG/issues",
+      "Donation, https://opencollective.com/courtbouillon"
+    ],
+    "license_files": [
+      "CairoSVG/LICENSE"
+    ]
+  },
+  {
+    "name": "alipay-sdk-python",
+    "version": "3.7.1467",
+    "license": "Apache",
+    "project_urls": [],
+    "license_files": [
+      "alipay-sdk-python/LICENSE"
+    ]
+  },
+  {
+    "name": "semantic-text-splitter",
+    "version": "0.33.6",
+    "license": "MIT",
+    "project_urls": [
+      "Source Code, https://github.com/benbrandt/text-splitter"
+    ],
+    "license_files": []
+  }
+]

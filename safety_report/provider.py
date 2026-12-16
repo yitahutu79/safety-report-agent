@@ -84,8 +84,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError('模型服务发生重定向，请填写供应商的最终 API 地址')
 
 
-def request_json(config, suffix, body=None, timeout=240, cancel_event=None):
+def request_json(config, suffix, body=None, timeout=240, cancel_event=None, trust_environment=True):
     config = validate_config(config, require_model=body is not None)
+    if os.environ.get('SAFETY_PLATFORM_WORKER') or config.get('private_qa'):
+        trust_environment = False
+    if os.environ.get('SAFETY_PLATFORM_PRIVATE_MODEL') == '1' or config.get('private_qa'):
+        from .enterprise_store import private_model_url
+        private_model_url(config['base_url'])
     headers = {'Content-Type': 'application/json'}
     if config.get('api_key'):
         headers['Authorization'] = 'Bearer ' + config['api_key']
@@ -97,7 +102,9 @@ def request_json(config, suffix, body=None, timeout=240, cancel_event=None):
     try:
         if cancel_event and cancel_event.is_set():
             raise GenerationCancelled()
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+        handlers=[NoRedirect()]
+        if not trust_environment:handlers.insert(0,urllib.request.ProxyHandler({}))
+        with urllib.request.build_opener(*handlers).open(request, timeout=timeout) as response:
             sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
             def expire():
                 expired.set()

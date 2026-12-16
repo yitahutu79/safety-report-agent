@@ -1,0 +1,6 @@
+https://localhost {
+    tls internal
+    header Strict-Transport-Security "max-age=31536000"
+    request_body { max_size 512MB }
+    reverse_proxy internal:8871
+}

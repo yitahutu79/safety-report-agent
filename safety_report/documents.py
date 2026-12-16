@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import re
 import uuid
 from collections import defaultdict
@@ -104,7 +105,7 @@ def _extract_pdf_page_with_pdfium(path, page_index):
             page.close()
 
 
-def parse_file(path):
+def parse_file(path, on_page=None):
     path = Path(path)
     suffix = path.suffix.lower()
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -121,7 +122,10 @@ def parse_file(path):
         details = {"pdf_parser_revision": PDF_PARSER_REVISION, "ocr_pages": [],
                    "low_text_pages": [], "ocr_retry": False}
         pages = PdfReader(path).pages
-        for i in range(1, len(pages) + 1):
+        page_total = len(pages)
+        for i in range(1, page_total + 1):
+            if on_page:
+                on_page(i, page_total, "读取文字")
             method = "text"
             try:
                 try:
@@ -139,6 +143,8 @@ def parse_file(path):
                 else:
                     warnings.append(f"第 {i} 页文本提取失败（{type(exc).__name__}），尝试 OCR；其余页继续读取")
             if len(text) < 30:
+                if on_page:
+                    on_page(i, page_total, "OCR 识别")
                 try:
                     recognized = recognize_pdf_page(path, i - 1)
                     if len(recognized) > len(text):
@@ -162,21 +168,27 @@ def parse_file(path):
                   for i, p in enumerate(re.split(r"\n\s*\n", decode(path.read_bytes())), 1) if p.strip()]
     else:
         raise ValueError("此格式暂不支持自动读取；旧版 .doc 请另存为 .docx；扫描件、图片和 CAD 图纸需要 OCR/图纸识别模块")
+    chunks = block_chunks(blocks, digest, path.name)
+    return {"table_parser_revision":1,"file": path.name, "sha256": digest, "blocks": blocks, "chunks": chunks, "warnings": warnings, **details}
+
+
+def block_chunks(blocks, digest, filename):
     chunks = []
     for block in blocks:
         # 固定重叠窗口仅用于检索；结构化表格仍保留在原始 blocks 中。
         for offset in range(0, len(block["text"]), 1800):
             text = block["text"][offset:offset + 2200]
+            offset += block.get("start", 0)
             identity = f"{digest}:{block['locator']}:{offset}"
             if block.get("method") == "ocr":
                 identity += ":ocr"
             evidence_id = hashlib.sha256(identity.encode()).hexdigest()[:20]
-            chunk = {"id": evidence_id, "source": path.name, "sha256": digest,
+            chunk = {"id": evidence_id, "source": filename, "sha256": digest,
                      "locator": block["locator"], "offset": offset, "kind": block["kind"], "text": text}
             if block.get("method") == "ocr":
                 chunk["method"] = "ocr"
             chunks.append(chunk)
-    return {"table_parser_revision":1,"file": path.name, "sha256": digest, "blocks": blocks, "chunks": chunks, "warnings": warnings, **details}
+    return chunks
 
 
 def decode(data):
@@ -225,6 +237,20 @@ class EvidenceIndex:
         return [self.chunks[candidates[i]] for i in ranked[:limit]]
 
 
+def discard_project_vectors(path, evidence_ids):
+    """Hard deletion removes selected vectors without embedding any remaining text."""
+    if not evidence_ids:
+        return
+    from qdrant_client import QdrantClient, models
+    client = QdrantClient(path=str(path))
+    try:
+        if client.collection_exists("project_evidence"):
+            points = [str(uuid.uuid5(uuid.NAMESPACE_URL, eid)) for eid in evidence_ids]
+            client.delete("project_evidence", points_selector=models.PointIdsList(points=points), wait=True)
+    finally:
+        client.close()
+
+
 class HybridEvidenceIndex(EvidenceIndex):
     """中文关键词检索 + Qdrant/FastEmbed 语义检索，使用 RRF 融合排序。
 
@@ -233,38 +259,29 @@ class HybridEvidenceIndex(EvidenceIndex):
     """
     MODEL = "BAAI/bge-small-zh-v1.5"
 
-    def __init__(self, chunks, path=None, rebuild=False):
-        super().__init__(chunks)
+    def __init__(self, chunks, path=None, rebuild=False, *, previous_chunks=None):
+        # A project update only needs persistent vectors, not an in-memory search index.
+        sync_only = previous_chunks is not None
+        super().__init__([] if sync_only else chunks)
+        self.changes = {"written": 0, "removed": 0, "reused": 0}
         self.client = None
         self.point_ids = {str(uuid.uuid5(uuid.NAMESPACE_URL, chunk["id"])): chunk["id"] for chunk in chunks}
         self.by_id = {chunk["id"]: chunk for chunk in chunks}
         self.semantic_error = ""
-        if path and chunks:
+        if path and (chunks or (sync_only and Path(path).exists())):
             try:
                 from qdrant_client import QdrantClient, models
                 self.client = QdrantClient(path=str(path))
                 self.models = models
                 self.collection = "project_evidence"
                 collection_exists = self.client.collection_exists(self.collection)
-                exists = collection_exists
-                if collection_exists:
-                    info = self.client.get_collection(self.collection)
-                    exists = (info.points_count or 0) == len(chunks)
-                needs_upload = rebuild or not exists
-                if collection_exists and needs_upload:
-                    # QdrantLocal.delete_collection drops its collection reference
-                    # before closing SQLite, leaving file locks on Windows. Keep
-                    # the collection and clear its derived points through the API.
-                    self.client.delete(self.collection, points_selector=models.FilterSelector(
-                        filter=models.Filter()), wait=True)
+                if not collection_exists and not chunks:
+                    self.close()
+                    return
                 if not collection_exists:
                     self.client.create_collection(self.collection, vectors_config=models.VectorParams(
                         size=self.client.get_embedding_size(self.MODEL), distance=models.Distance.COSINE))
-                if needs_upload:
-                    self.client.upload_collection(self.collection,
-                        vectors=[models.Document(text=c["text"], model=self.MODEL) for c in chunks],
-                        ids=[str(uuid.uuid5(uuid.NAMESPACE_URL, c["id"])) for c in chunks],
-                        payload=[{"evidence_id": c["id"]} for c in chunks])
+                self._sync_vectors(previous_chunks, rebuild, collection_exists)
             except Exception as exc:
                 self.semantic_error = str(exc)[:400]
                 self.close()
@@ -272,13 +289,51 @@ class HybridEvidenceIndex(EvidenceIndex):
                     self.client.close()
                 self.client = None
 
+    def _sync_vectors(self, previous_chunks, rebuild, exists):
+        """Compare actual point IDs and text, including after interrupted or equal-size updates."""
+        stored = {}
+        if exists:
+            offset = None
+            while True:
+                points, offset = self.client.scroll(self.collection, limit=512, offset=offset,
+                                                   with_payload=True, with_vectors=False)
+                stored.update((str(p.id), p.payload or {}) for p in points)
+                if offset is None:
+                    break
+        # Earlier versions stored only evidence_id. On first sync compare those rows
+        # with the last saved analysis so OCR changes at a stable locator are detected.
+        legacy = {c["id"]: c["text"] for c in previous_chunks or []}
+        ids, payload, vectors = [], [], []
+        for pid, eid in self.point_ids.items():
+            text = self.by_id[eid]["text"]
+            fingerprint = hashlib.sha256((self.MODEL + "\0" + text).encode()).hexdigest()
+            old = stored.get(pid, {})
+            if not rebuild and old.get("evidence_id") == eid:
+                if old.get("embedding_hash") == fingerprint or (
+                    "embedding_hash" not in old and self.MODEL == "BAAI/bge-small-zh-v1.5"
+                    and (previous_chunks is None or legacy.get(eid) == text)
+                ):
+                    self.changes["reused"] += 1
+                    continue
+            ids.append(pid)
+            payload.append({"evidence_id": eid, "embedding_hash": fingerprint})
+            vectors.append(self.models.Document(text=text, model=self.MODEL,
+                options={"local_files_only": True} if os.environ.get("SAFETY_LOCAL_EMBEDDINGS_ONLY") == "1" else None))
+        stale = list(stored.keys() - self.point_ids.keys())
+        if stale:
+            self.client.delete(self.collection, points_selector=self.models.PointIdsList(points=stale), wait=True)
+            self.changes["removed"] = len(stale)
+        if ids:
+            self.client.upload_collection(self.collection, vectors=vectors, ids=ids, payload=payload)
+            self.changes["written"] = len(ids)
+
     def search(self, query, limit=10):
         lexical = super().search(query, max(limit * 3, 20))
         semantic = []
         if self.client:
             try:
                 points = self.client.query_points(self.collection,
-                    query=self.models.Document(text=query, model=self.MODEL), limit=max(limit * 3, 20)).points
+                    query=self.models.Document(text=query, model=self.MODEL,options={"local_files_only":True} if os.environ.get("SAFETY_LOCAL_EMBEDDINGS_ONLY")=="1" else None), limit=max(limit * 3, 20)).points
                 semantic = [self.by_id[self.point_ids[str(point.id)]] for point in points if str(point.id) in self.point_ids]
             except Exception as exc:
                 self.semantic_error = str(exc)[:400]

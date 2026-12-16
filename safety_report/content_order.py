@@ -19,7 +19,7 @@ def next_insertion_order(section):
     return max([0]+[x.get('insertion_order',0) for x in section.get('tables',[])+section.get('figures',[]) if type(x.get('insertion_order',0)) is int])+1
 
 
-def order_content(section,scope=''):
+def order_content(section,scope='',*,figure_headings=()):
     paragraphs=section.get('paragraphs',[]);items=[]
     for kind,key in (('paragraph','paragraphs'),('table','tables'),('figure','figures')):
         for index,item in enumerate(section.get(key,[])):items.append({'kind':kind,'index':index,'heading':item.get('heading',section['title']),'item':item})
@@ -34,7 +34,7 @@ def order_content(section,scope=''):
     for heading in headings:
         if not in_scope(heading,scope):continue
         group=[x for x in items if x['heading']==heading]
-        if not group:continue
+        if not group and heading not in figure_headings:continue
         result.append({'kind':'heading','heading':heading})
         base=[];anchored={};end=[]
         for x in group:

@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-15",
+  "groups": [
+    {
+      "name": "域隔离与共享授权",
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "检索、预览与问答权限",
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "商用白名单与账号限制",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    }
+  ]
+}

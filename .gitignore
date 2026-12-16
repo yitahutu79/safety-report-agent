@@ -28,3 +28,18 @@ outputs/
 docs/交付与验收/*2026-11-19*
 docs/交付与验收/*2026-11-20*
 docs/工作区升级-2026-11-18.jpg
+
+# Enterprise deployment credentials and isolated data (never commit)
+.enterprise/
+*.admin.json
+*.aesgcm
+*.key
+deploy/enterprise/state/
+deploy/enterprise/keys/
+deploy/enterprise/payments/
+deploy/enterprise/models/
+deploy/enterprise/.env
+
+.venv-enterprise/
+.impeccable/enterprise-review/
+.impeccable/enterprise-first-viewport/

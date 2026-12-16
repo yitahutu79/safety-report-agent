@@ -18,7 +18,10 @@ if env_path.is_file():
             if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
                 value = value[1:-1]
             os.environ.setdefault(key, value)
-from safety_report.server import main
-
 if __name__ == "__main__":
-    main()
+    enterprise_runtime = ROOT / ('.venv-enterprise/Scripts/python.exe' if os.name == 'nt' else '.venv-enterprise/bin/python')
+    if enterprise_runtime.exists():
+        os.execv(str(enterprise_runtime), [str(enterprise_runtime), str(ROOT/'tools/run_platform.py'), *sys.argv[1:]])
+    else:
+        from safety_report.server import main
+        main()

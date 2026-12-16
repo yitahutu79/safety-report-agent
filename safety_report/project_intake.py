@@ -1,10 +1,11 @@
 """Local intake inventory and source-grounded candidates; no model calls or approvals."""
 import copy
+from collections import Counter, defaultdict
 import hashlib
 import json
 import re
 from pathlib import Path
-from .documents import PDF_PARSER_REVISION,parse_file, EvidenceIndex
+from .documents import parse_file, EvidenceIndex
 from .document_catalog import DOMAINS
 from .report_template import extract_body_blocks
 
@@ -19,17 +20,29 @@ TEXT_FIELDS={'regulation':'文件名称','hazard':'危险因素','facility':'设
              'project_base':'事项或证件名称','measure':'措施内容','emergency':'职责或响应流程'}
 
 
-def reference_analysis(target,files,previous):
-    cache={(d['sha256'],d.get('file')):d for d in previous.get('reference_documents',[])}
+def is_reference(file):
+    return (file.get('appendix_mode') != 'original' and file.get('active', True)
+            and file['role'] == 'reference'
+            and Path(file['name']).suffix.lower() in {'.docx','.pdf','.txt','.csv','.md','.json'})
+
+
+def reference_analysis(target,files,previous,parser=None, *, cached=None):
+    from .pipeline import cached_documents, input_stamp
+    if cached is None:
+        paths = [target/'uploads'/f['stored'] for f in files if is_reference(f)]
+        cached = cached_documents(paths, previous.get('reference_documents', []))
     documents=[];chunks=[];warnings=[]
     for file in files:
-        if file.get('appendix_mode')!='original' and file.get('active',True) and file['role']=='reference' and Path(file['name']).suffix.lower() in {'.docx','.pdf','.txt','.csv','.md','.json'}:
+        if is_reference(file):
             try:
-                cached=cache.get((file['sha256'],file['stored']))
-                if cached and Path(file['name']).suffix.lower()=='.pdf' and (cached.get('pdf_parser_revision')!=PDF_PARSER_REVISION or cached.get('ocr_retry')):cached=None
-                if cached and Path(file['name']).suffix.lower()=='.docx' and cached.get('table_parser_revision')!=1:cached=None
-                document=copy.deepcopy(cached or parse_file(target/'uploads'/file['stored']))
-                attach_section_context(document)
+                path = target/'uploads'/file['stored']
+                if path.name in cached:
+                    document = copy.deepcopy(cached[path.name])
+                else:
+                    stamp = input_stamp(path)
+                    document = (parser or parse_file)(path)
+                    document["input_stamp"] = stamp
+                    attach_section_context(document)
                 for chunk in document['chunks']:
                     chunk.update(source=file['name'],sha256=file['sha256'],source_file_id=file['id'],document_type=file.get('document_type','other'),source_role='reference',corpus='reference_document')
                 documents.append(document);chunks+=document['chunks']
@@ -85,13 +98,78 @@ def automatic_candidates(analysis,files):
     return records,coverage
 
 
-def reference_reuse_profile(analysis,files,headings,previous):
+def incremental_candidates(analysis, files, previous, records, reused):
+    """Re-extract only invalidated sources. Never replace reviewed or edited records."""
+    from .structured_data import merge_candidates
+    docs = analysis.get("documents", []) + analysis.get("reference_documents", [])
+    included = {d["file"] for d in docs}
+    active = [f for f in files if f["stored"] in included]
+    counts = Counter(f["name"] for f in active)
+    old = previous.get("intake_coverage", [])
+    coverage = {r["file_id"]:r for r in old if "file_id" in r}
+    # Earlier versions recorded coverage by display name only.
+    legacy = {r["file"]:r for r in old if "file_id" not in r}
+    prior = defaultdict(list)
+    for row in records:
+        if row.get("extraction_method") == "local_pattern_candidate":
+            prior[row["file_id"]].append(row)
+    pending, keep = [], set()
+    for file in active:
+        fid = file["id"]
+        row = coverage.get(fid) or (legacy.get(file["name"]) if counts[file["name"]] == 1 else None)
+        # Edited fragments from older grouping rules can outnumber current candidates.
+        # Retain their review trail without forcing a new extraction every time.
+        if (file["stored"] in reused and row and row.get("rules", 1) == 1
+                and row["automatic_candidates"] <= len(prior[fid])
+                and row.get("document_type", file["document_type"]) == file["document_type"]
+                and row.get("role", file["role"]) == file["role"]):
+            coverage[fid] = dict(row, file_id=fid, rules=1, document_type=file["document_type"], role=file["role"])
+            keep.add(fid)
+        else:
+            pending.append(file)
+    names = {f["stored"] for f in pending}
+    delta_docs = [d for d in docs if d["file"] in names]
+    delta = {"documents": delta_docs, "chunks": [c for d in delta_docs for c in d["chunks"]]}
+    auto, updates = automatic_candidates(delta, pending) if pending else ([], [])
+    for file, row in zip(pending, updates):
+        coverage[file["id"]] = dict(row, file_id=file["id"], rules=1,
+                                    document_type=file["document_type"], role=file["role"])
+    fresh = {r["signature"]: r for r in auto}
+    contexts = defaultdict(list)
+    for row in auto:
+        contexts[row["file_id"], row["source_locator"]].append(row["source_quote"])
+    retained, retired = [], []
+    for row in records:
+        if row.get("file_id") in keep:
+            retained.append(row)
+            continue
+        if (row.get("extraction_method") == "local_pattern_candidate" and row.get("status") == "draft"
+                and row.get("revision") == 1 and not row.get("history")):
+            if row["signature"] in fresh:
+                retained.append(fresh[row["signature"]])
+            else:
+                retired.append(row)
+            continue
+        for text in contexts.get((row["file_id"], row["source_locator"]), []):
+            if row["source_quote"] in text:
+                row["source_context"] = text
+                break
+        retained.append(row)
+    added = merge_candidates(retained, auto)
+    return retained, retired, added, [coverage[f["id"]] for f in active], len(pending)
+
+
+def reference_reuse_profile(analysis,files,headings,previous, *, reused=()):
     prior={b['id']:b for b in previous.get('body_blocks',[])};blocks=[]
     targets={re.sub(r'\s+','',h['text']):h['text'] for h in headings}
     by_sha={f['sha256']:f for f in files if f.get('active',True) and f['role']=='reference'}
     for document in analysis.get('reference_documents',[]):
         file=by_sha.get(document['sha256'])
         if not file:continue
+        if document["file"] in reused:
+            blocks.extend(b for b in prior.values() if b.get("source_file_id") == file["id"]
+                          and b.get("source_sha256") == file["sha256"])
+            continue
         original=[{'text':b['text']} for b in document['blocks'] if b.get('level') in (1,2,3)]
         for b in extract_body_blocks(document['blocks'],original,document['sha256']):
             ident='ref-'+file['id']+'-'+b['id'][4:]

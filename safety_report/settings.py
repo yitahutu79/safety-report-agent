@@ -25,10 +25,32 @@ def read(data):
     return result
 
 
+def private_qa_model(model):
+    from .enterprise_store import private_model_url
+    try:
+        private_model_url(model.get("base_url", ""))
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def resolve_qa(data, model_id=None):
+    if not model_id:
+        config = read(data)
+        choices = [m["id"] for m in config["models"] if private_qa_model(m)]
+        if not choices:
+            raise ValueError("问答仅使用私有模型，请配置本机或公司内网模型")
+        model_id = config["default_model_id"] if config["default_model_id"] in choices else choices[0]
+    result = resolve(data, model_id)
+    if not private_qa_model(result):
+        raise ValueError("问答仅使用私有模型，已阻止向公网发送资料")
+    return {**result, "private_qa": True}
+
+
 def public(data):
     with LOCK:
         result = read(data)
-        return {'models': [{k: v for k, v in m.items() if k != 'api_key'} | {'key_saved': bool(m.get('api_key'))} for m in result['models']],
+        return {'models': [{k: v for k, v in m.items() if k != 'api_key'} | {'key_saved': bool(m.get('api_key')), 'private_qa': private_qa_model(m)} for m in result['models']],
                 'default_model_id': result['default_model_id'], 'presets': PRESETS}
 
 

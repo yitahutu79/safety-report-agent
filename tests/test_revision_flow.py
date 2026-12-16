@@ -175,22 +175,36 @@ class RevisionUnitTests(unittest.TestCase):
         write_docx(report, {}, output)
         with zipfile.ZipFile(output) as archive:
             xml = archive.read('word/document.xml').decode()
-        self.assertIn('本章尚未生成', xml)
+        self.assertNotIn('本章尚未生成', xml)
+        self.assertIn('本章尚未生成', versions.review_html(report))
         self.assertIn('项目采用依据文件 ABC-1', xml)
 
-    def test_failed_or_unapproved_legacy_chapters_are_not_exported_as_body(self):
+    def test_old_placeholder_export_requires_rebuild_on_restore(self):
+        output = self.root / 'previous.docx'
+        write_docx(sample_report(), {}, output)
+        self.assertFalse(versions.has_draft_placeholders(output))
+        with zipfile.ZipFile(output, 'w') as archive:
+            archive.writestr('word/document.xml',
+                '<doc><t>本章未通过生成检查，</t><t>本次导出不包含旧版正文。</t></doc>'.encode())
+        self.assertTrue(versions.has_draft_placeholders(output))
+
+    def test_failed_chapter_exports_saved_paragraph_and_table_and_keeps_checklist(self):
         report = sample_report()
         report['sections'][0].update({'generation_status': 'failed', 'needs_rewrite': True,
                                       'generation_error': '引用校验失败'})
-        report['sections'][0]['paragraphs'][0]['text'] = '资料摘录：绝不能出现在本次导出的旧正文。'
+        report['sections'][0]['paragraphs'][0]['text'] = '编辑区保留的原段落。'
         output = self.root / 'failed.docx'
         write_docx(report, {}, output)
         with zipfile.ZipFile(output) as archive:
             xml = archive.read('word/document.xml').decode()
-        self.assertIn('本章未通过生成检查', xml)
-        self.assertNotIn('绝不能出现在本次导出的旧正文', xml)
+        self.assertNotIn('本章未通过生成检查', xml)
+        self.assertIn('编辑区保留的原段落。', xml)
+        self.assertIn('文件清单', xml)
+        self.assertNotIn('引用校验失败', xml)
+        self.assertIn('引用校验失败', versions.review_html(report))
+        self.assertTrue(report['sections'][0]['needs_rewrite'])
 
-    def test_missing_evidence_marks_old_chapter_failed_and_hides_it_from_word(self):
+    def test_missing_evidence_retains_saved_text_in_word_without_clearing_failure(self):
         profile = {'sha256': 'template', 'headings': [
             {'text': '1 设计依据', 'level': 1}, {'text': '2 项目概况', 'level': 1}]}
         previous = sample_report()
@@ -207,8 +221,8 @@ class RevisionUnitTests(unittest.TestCase):
         write_docx(result, {}, output)
         with zipfile.ZipFile(output) as archive:
             xml = archive.read('word/document.xml').decode()
-        self.assertIn('本章未通过生成检查', xml)
-        self.assertNotIn('旧版内容不能假装成新写的正文', xml)
+        self.assertNotIn('本章未通过生成检查', xml)
+        self.assertIn('旧版内容不能假装成新写的正文', xml)
 
     def test_materials_advisor_returns_validated_concrete_requests(self):
         answer = {'requests': [{'priority': '必须', 'subheading': '3.1 物料危险性',

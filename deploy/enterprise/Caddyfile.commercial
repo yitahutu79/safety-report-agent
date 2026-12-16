@@ -1,0 +1,5 @@
+{$COMMERCIAL_DOMAIN:localhost} {
+    header Strict-Transport-Security "max-age=31536000"
+    request_body { max_size 280MB }
+    reverse_proxy commercial:8871
+}

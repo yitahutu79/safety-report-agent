@@ -1,0 +1,114 @@
+{
+  "date": "2026-12-15",
+  "scope": "本机开发测试版，不代表生产或专业验收",
+  "full_regression": {
+    "passed": 431,
+    "failed": 0
+  },
+  "isolated_enterprise": {
+    "passed": 91,
+    "failed": 0
+  },
+  "overlapping_suites": true,
+  "browser": {
+    "cold_loads_passed": 6,
+    "roles_checked": 3,
+    "revocation_closed_preview": true,
+    "word_phrase_matches": 15,
+    "numbered_items_verified": 3,
+    "note": "曾发生一次加载超时，复验通过。详见功能测试报告。"
+  },
+  "earlier_checks": {
+    "date": "2026-12-12",
+    "dependency_scan": {
+      "environment": ".venv-enterprise",
+      "distributions": 100,
+      "known_vulnerabilities": 0,
+      "note": "当次公开包公告扫描；Windows特有依赖未在Mac环境安装"
+    },
+    "bandit": {
+      "high": 0,
+      "medium": 0,
+      "low": 5
+    },
+    "launcher": {
+      "platform": "macOS",
+      "ready": true,
+      "ctrl_c_exit": 130
+    },
+    "browser": {
+      "javascript_errors": 0,
+      "bulk_update_real_files": 2,
+      "admin_zip_originals": 2
+    }
+  },
+  "pending": [
+    "支付平台在线沙箱/真实收款联调：暂无商户应用",
+    "Windows/Linux目标平台验收",
+    "原生业务视频和更多CAD样本验收",
+    "最终服务器、生产HTTPS、容量负载、合规验收"
+  ],
+  "video_local_check": {
+    "duration_seconds": 279.8,
+    "size_bytes": 321889383,
+    "frames": 56,
+    "ocr_frames": 23,
+    "speech_segments": 31,
+    "subtitle_tracks": 0,
+    "indexed": 54,
+    "text_track_fixture_cues": 1,
+    "time_jump_seconds": 20,
+    "qa_with_citations": true,
+    "scope": "本机临时库功能复验，未评定业务准确率"
+  },
+  "incremental_project_intake": {
+    "scope": "当前项目的临时副本，模型调用用测试替身验证",
+    "unchanged": {
+      "parsed": 0,
+      "reused": 9,
+      "structured": 0,
+      "vectors_reused": 1313,
+      "vectors_written": 0
+    },
+    "removed": {
+      "vectors_removed": 36,
+      "vectors_written": 0
+    },
+    "restored": {
+      "parsed": 1,
+      "reused": 8,
+      "vectors_written": 36,
+      "vectors_reused": 1277
+    }
+  },
+  "security_checks": {
+    "date": "2026-12-15",
+    "groups": [
+      {
+        "name": "域隔离与共享授权",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "name": "检索、预览与问答权限",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "name": "商用白名单与账号限制",
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0
+      }
+    ]
+  },
+  "unified_platform": {
+    "project_video_seconds": 20,
+    "draft_excluded": true,
+    "approved_internal_search": true,
+    "public_excluded": true,
+    "scope": "临时库复用已解析视频，未测试外部模型"
+  }
+}

@@ -1,4 +1,6 @@
 import json
+import copy
+import hashlib
 import re
 from pathlib import Path
 from .documents import PDF_PARSER_REVISION, parse_file, retrieve, HybridEvidenceIndex
@@ -66,35 +68,70 @@ def section_identity(section):
     return match.group() if match else ''
 
 
-def analyze(paths, previous=None, on_file=lambda index, total, name: None):
-    documents, chunks, warnings = [], [], []
-    cache = {(d.get('sha256'), d.get('file')): d for d in (previous or {}).get('documents', [])}
-    reused = 0
-    import hashlib
-    for index, path in enumerate(paths, 1):
-        on_file(index, len(paths), path.name)
+def input_stamp(path):
+    stat = path.stat()
+    return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_dev, stat.st_ino]
+
+
+def cached_documents(paths, documents, checkpoint=lambda: None):
+    """Trust unchanged local snapshots. Hash once when upgrading or file attributes change."""
+    by_name = {d["file"]: d for d in documents}
+    cached = {}
+    for path in paths:
+        checkpoint()
+        doc = by_name.get(path.name)
+        if not doc:
+            continue
+        suffix = path.suffix.lower()
+        if suffix == ".pdf" and (doc.get("pdf_parser_revision") != PDF_PARSER_REVISION or doc.get("ocr_retry")):
+            continue
+        if suffix == ".docx" and doc.get("table_parser_revision") != 1:
+            continue
         try:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            import copy
-            document = copy.deepcopy(cache.get((digest, path.name)))
-            if document is not None and path.suffix.lower() == '.pdf' and (
-                document.get('pdf_parser_revision') != PDF_PARSER_REVISION or document.get('ocr_retry')
-            ):
-                document = None
-            if document is not None and path.suffix.lower()=='.docx' and document.get('table_parser_revision')!=1:document=None
-            if document is None:
-                document = parse_file(path)
+            stamp = input_stamp(path)
+            if doc.get("input_stamp") != stamp:
+                with path.open("rb") as source:
+                    if hashlib.file_digest(source, "sha256").hexdigest() != doc["sha256"]:
+                        continue
+            cached[path.name] = {**doc, "input_stamp": stamp}
+        except OSError:
+            continue
+    return cached
+
+
+def analyze(paths, previous=None, on_file=lambda index, total, name: None, parser=None, *, cached=None):
+    previous = previous or {}
+    if cached is None:
+        cached = cached_documents(paths, previous.get("documents", []))
+    documents, chunks, warnings = [], [], []
+    pending = sum(path.name not in cached for path in paths)
+    parsed = 0
+    for path in paths:
+        if path.name not in cached:
+            parsed += 1
+            on_file(parsed, pending, path.name)
+        try:
+            if path.name in cached:
+                document = copy.deepcopy(cached[path.name])
             else:
-                reused += 1
+                stamp = input_stamp(path)
+                document = (parser or parse_file)(path)
+                document["input_stamp"] = stamp
             documents.append(document)
             chunks.extend(document["chunks"])
             warnings.extend(f"{path.name}：{message}" for message in document["warnings"])
+        except provider.GenerationCancelled:
+            raise
         except Exception as exc:
             warnings.append(f"{path.name}：{exc}")
+    # Retain only candidates backed by a currently included, unchanged source.
+    unchanged = {c["id"] for d in documents if d["file"] in cached for c in d["chunks"]}
+    existing = {f["key"]: f["candidates"] for f in previous.get("fields", [])}
+    delta = [c for c in chunks if c["id"] not in unchanged]
     fields = []
     for key, label, pattern in FIELDS:
-        candidates = []
-        for chunk in chunks:
+        candidates = [dict(c) for c in existing.get(key, []) if c["evidence_id"] in unchanged]
+        for chunk in delta if key in existing else chunks:
             chunk_text = chunk["text"]
             if chunk.get('method') == 'ocr' and key in OCR_MULTILINE_LABELS:
                 labels = OCR_MULTILINE_LABELS[key]
@@ -113,7 +150,7 @@ def analyze(paths, previous=None, on_file=lambda index, total, name: None):
         values = list(dict.fromkeys(c["value"] for c in candidates))
         fields.append({"key": key, "label": label, "value": values[0] if len(values) == 1 else "",
                        "confirmed": False, "conflict": len(values) > 1, "candidates": candidates})
-    return {"documents": documents, "chunks": chunks, "fields": fields, "warnings": warnings, "reused_documents": reused}
+    return {"documents": documents, "chunks": chunks, "fields": fields, "warnings": warnings, "reused_documents": len(paths) - pending}
 
 
 def validate_section(result, evidence):
@@ -327,6 +364,15 @@ def merge_fields(old, new):
         if prior and prior.get('value'):
             new_values = {c['value'] for c in field['candidates']}
             old_values = {c['value'] for c in prior.get('candidates', [])}
+            if not prior.get("manual") and prior["value"] not in new_values and (
+                prior["value"] in old_values or prior.get("changed")
+            ):
+                field.update(changed=True, confirmed=False)
+                merged.append(field)
+                continue
+            if prior.get("candidates") == field["candidates"] and prior.get("conflict") == field["conflict"]:
+                merged.append(prior)
+                continue
             changed = bool(new_values - old_values - {prior['value']})
             field.update(value=prior['value'], confirmed=bool(prior.get('confirmed')) and not changed,
                          manual=prior.get('manual', False), changed=changed)

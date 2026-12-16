@@ -28,9 +28,46 @@ def test_answer_citations_are_checked():
         knowledge_qa.answer_question('是否符合？', evidence, {}, complete=bad)
 
 
+def test_article_references_are_validated_against_each_paragraph_sources():
+    evidence = [
+        {'id': 'a', 'source': '《标准甲》.txt', 'locator': 'paragraph[1]',
+         'library': 'public', 'text': '第十条 甲类设备应登记。'},
+        {'id': 'b', 'source': '《标准乙》.txt', 'locator': 'paragraph[3]',
+         'library': 'public', 'text': '第十一条 乙类设备应建立台账。'},
+    ]
+
+    def model(system, payload, config, **options):
+        assert payload['evidence'][0]['clauses'] == ['第十条']
+        return {'paragraphs': [
+            {'text': '《标准甲》第10条要求登记。', 'evidence_ids': ['a']},
+            {'text': '《标准甲》第十一条要求登记。', 'evidence_ids': ['a', 'b']},
+            {'text': '第十二条要求登记。', 'evidence_ids': ['a']},
+        ], 'missing': []}
+
+    answer = knowledge_qa.answer_question('登记要求是什么？', evidence, {}, complete=model)
+    assert len(answer['paragraphs']) == 1
+    assert answer['sources'][0]['clauses'] == ['第十条']
+    assert '未能' in answer['missing'][0]
+
+
+def test_standard_section_number_is_not_confused_with_decimal_measurement():
+    evidence = [{'id': 'c', 'source': '《示例标准》.txt', 'locator': 'page[3]',
+                 'library': 'public', 'text': '5.2 距离要求\n资料标注的距离为3.5 m。'}]
+
+    def model(system, payload, config, **options):
+        return {'paragraphs': [
+            {'text': '《示例标准》5.2 提到了距离，标注数值为3.5 m。', 'evidence_ids': ['c']},
+            {'text': '《示例标准》第5.3条规定应检查。', 'evidence_ids': ['c']},
+        ], 'missing': []}
+
+    answer = knowledge_qa.answer_question('距离要求是什么？', evidence, {}, complete=model)
+    assert len(answer['paragraphs']) == 1
+    assert answer['sources'][0]['clauses'] == ['5.2']
+
+
 def test_http_question_uses_only_selected_project_and_fake_model(tmp_path, monkeypatch):
     monkeypatch.setattr(server, 'DATA', tmp_path)
-    monkeypatch.setattr(server.settings, 'resolve', lambda *_: {'model':'fake'})
+    monkeypatch.setattr(server.settings, 'resolve', lambda *_: {'model':'fake','base_url':'http://127.0.0.1:11434/v1'})
     monkeypatch.setattr(server, 'search_project', lambda chunks, path, query, limit: (chunks[:limit], 'keyword_fallback', ''))
     received=[]
     def fake(system, payload, model, **kwargs):
@@ -69,3 +106,28 @@ def test_unknown_validity_can_be_explained_with_explicit_warning():
         return {'paragraphs':[{'text':'第一条说明制定目的。','evidence_ids':['a']}],'missing':[]}
     result=knowledge_qa.answer_question('第一条说明什么？',[source],{},complete=model)
     assert result['paragraphs'] and '未核验' in result['validity_warnings'][0]
+
+
+def test_project_qa_only_uses_private_models(tmp_path, monkeypatch):
+    from safety_report import settings
+    models = [{"id":"cloud","model":"cloud","base_url":"https://example.org/v1"},
+              {"id":"local","model":"local","base_url":"http://127.0.0.1:11434/v1"}]
+    monkeypatch.setattr(settings, "read", lambda _: {"default_model_id":"cloud","models":models})
+    assert settings.resolve_qa(tmp_path)["id"] == "local"
+    with pytest.raises(ValueError, match="公网"):
+        settings.resolve_qa(tmp_path, "cloud")
+    with pytest.raises(ValueError):
+        server.provider.request_json(dict(models[0],private_qa=True), "/chat/completions", {})
+
+
+def test_valid_id_does_not_prove_a_fabricated_statement():
+    evidence = [{"source":"测试标准.txt","id":"a","text":"第一条 禁止进入甲区。检查周期为10天。","locator":"page[2]"}]
+    def model(*args,**kwargs):
+        texts = ["第一条禁止进入甲区。","第一条允许进入甲区。","第一条检查周期为11天。",
+                 "《虚构标准》要求检查。","第三条禁止进入甲区。","项目符合要求。","有相关资料，需专业核对"]
+        return {"paragraphs":[{"text":t,"evidence_ids":["a"]} for t in texts],"missing":["请提供第八十条"]}
+    result=knowledge_qa.answer_question("《测试标准》第1条的要求？",evidence,{},complete=model)
+    assert [p["text"] for p in result["paragraphs"]] == ["第一条禁止进入甲区。"]
+    assert "第八十条" not in str(result)
+    result=knowledge_qa.answer_question("《测试标准》第九条？",evidence,{},complete=lambda *_:pytest.fail())
+    assert not result["paragraphs"]

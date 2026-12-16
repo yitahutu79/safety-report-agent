@@ -1,12 +1,6 @@
-pypdf>=6.1,<7
-Pillow>=11,<13
-pypdfium2>=5,<6
-qdrant-client[fastembed]>=1.14.2,<2
+# Report workbench / development profile. The isolated database service uses ONLY
+# requirements-enterprise.txt; cloud orchestration SDKs below are not installed there.
+-r requirements-enterprise.txt
 langgraph>=1.0,<2
-
 langchain-text-splitters>=1.0,<2
-rapidocr>=3.10,<4
-
-# Official public-source discovery and webpage extraction (also used by GPT Researcher).
 ddgs>=9.16.1,<10
-trafilatura>=2.4,<3

@@ -53,7 +53,7 @@ def main():
                '--workpath', str(ROOT / 'build' / 'pyinstaller')]
     for source, dest in [('web','web'),('reference','reference'),('skills','skills'),('branding','branding'),('third_party','third_party'),('docs/TESTING.md','docs'),('docs/全流程测试记录-2026-11-17.md','docs')]:
         command += ['--add-data', f'{ROOT / source}{os.pathsep}{dest}']
-    packages = ['webview','qdrant_client','fastembed','onnxruntime','pypdfium2','PIL','rapidocr','ddgs','primp','trafilatura','courlan','htmldate','dateparser','lxml','langgraph','langchain_text_splitters']
+    packages = ['webview','qdrant_client','fastembed','onnxruntime','pypdfium2','PIL','rapidocr','pypinyin','ddgs','primp','trafilatura','courlan','htmldate','dateparser','lxml','langgraph','langchain_text_splitters']
     if sys.platform in {'linux', 'darwin'}:
         command += ['--hidden-import', 'qtpy', '--hidden-import', 'PySide6.QtWebEngineWidgets', '--hidden-import', 'PySide6.QtWebChannel']
     for package in packages:

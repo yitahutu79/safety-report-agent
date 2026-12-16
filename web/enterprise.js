@@ -1,0 +1,2224 @@
+"use strict";
+window.ANSHE_EMBEDDED = location.pathname === '/workspace/library/';
+if (window.ANSHE_EMBEDDED) document.body.classList.add('embedded');
+const $ = (s) => document.querySelector(s),
+  esc = (s) =>
+    String(s ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+const state = {
+  token: "",
+  user: null,
+  status: null,
+  docs: [],
+  selected: new Set(),
+  page: "files",
+  blob: null,
+  poll: null,
+  preview: null,
+};
+const names = {
+  superadmin: "超级管理员",
+  department_admin: "部门管理员",
+  employee: "员工",
+  customer: "客户",
+  internal: "内部私有资料库",
+  commercial: "对外法规商用库",
+  draft: "待审核",
+  approved: "已启用",
+  retired: "已下架",
+  queued: "排队中",
+  running: "处理中",
+  completed: "已完成",
+  failed: "失败",
+  cancelled: "已停止",
+  interrupted: "中断",
+  partial: "部分失败",
+  preview: "仅预览",
+  download: "预览及下载",
+  qa: "仅AI问答",
+  deny: "禁止访问",
+  public_regulation: "公开法规标准",
+  unknown: "待核验",
+  current: "现行",
+  upcoming: "尚未实施",
+  repealed: "已废止",
+  superseded: "已被替代",
+  revised: "已修订",
+  pending: "待支付",
+  paid: "已支付",
+  expired: "已到期",
+};
+const routes = {
+  evaluation: [
+    "检索评测",
+    "用人工标注的相关资料测试 Precision、Recall 和 MRR；不调用写作模型。",
+    "search",
+  ],
+  overview: [
+    "运行概况",
+    "查看当前实例的真实使用统计与依赖状态。",
+    "layout-dashboard",
+  ],
+  files: [
+    "资料管理",
+    "上传、审核、分类和授权；原文件与历史版本独立加密保存。",
+    "folder-open",
+  ],
+  knowledge: [
+    "法规更新",
+    "订阅政府公开来源，查看检查结果、快照与待审核修订。",
+    "book-open",
+  ],
+  qa: [
+    "知识问答",
+    "仅使用当前账号有权使用的资料，通过独立内网模型生成有来源的回答。",
+    "sparkles",
+  ],
+  jobs: ["任务中心", "查看项目与知识库的任务进度、处理结果和失败原因。", "clock-3"],
+  security: ["安全与隔离中心", "存储边界、授权规则与访问审计", "shield-check"],
+  users: [
+    "账号与权限",
+    "管理本实例账号；文件权限在资料管理中按选择批量设置。",
+    "shield-check",
+  ],
+  billing: [
+    "套餐与订阅",
+    "独立商业实例按套餐计费，到账通知验签后开通或续期。",
+    "sliders-horizontal",
+  ],
+  audit: [
+    "审计记录",
+    "检索、预览、下载与管理操作的审计记录，完整留存，不自动清理。",
+    "file-text",
+  ],
+  messages: ["公告与留言", "查看系统公告、提交问题与回复。", "circle-check"],
+  settings: [
+    "账号设置",
+    "设置登录密码、创建可撤销的 API 凭据和企业席位。",
+    "sliders-horizontal",
+  ],
+};
+function message(text, error = false) {
+  const e = $("#global-message");
+  e.hidden = false;
+  e.textContent = text;
+  e.classList.toggle("error", error);
+  if (!error)
+    setTimeout(() => {
+      if (e.textContent === text) e.hidden = true;
+    }, 8000);
+}
+const libraryLabel = (source) => ({project:"项目资料",internal:"企业内部资料", public:"公开法规"}[source] || "");
+function videoPosition(locator) {
+  const m = /^video\[(\d+(?:\.\d+)?)s(?:-(\d+(?:\.\d+)?)s)?\]\/(asr|frame-ocr|subtitle)/.exec(locator || "");
+  if (!m) return null;
+  const clock = value => [Math.floor(value / 60), Math.floor(value % 60)].map(x => String(x).padStart(2, "0")).join(":");
+  return {kind:m[3], seconds:Number(m[1]), page: Math.floor(Number(m[1]))+1, start: clock(m[1]), label: clock(m[1]) + (m[2] ? "–" + clock(m[2]) : "") +
+    " · " + ({"asr":"语音转写", "frame-ocr":"画面文字", "subtitle":"独立字幕"})[m[3]]};
+}
+const videoName = name => /\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(name || "");
+const projectVideos = new Map();
+const videoKey = (project,file) => "project-"+project.id+"-"+file.id;
+async function loadProjects() {
+  if (!window.ANSHE_EMBEDDED) return [];
+  const {projects}=await api("/api/platform/project-center");
+  projectVideos.clear();
+  for(const p of projects) for(const f of p.files) if (f.video && f.active) {
+    const id=videoKey(p,f);
+    projectVideos.set(id,{id,name:f.name,permission:"download",current_revision:1});
+  }
+  return projects;
+}
+function videoJobLink(row) {
+  if (row.kind !== "upload" || row.state !== "completed") return "";
+  try {
+    const r = JSON.parse(row.progress);
+    return r.video ? action("video-detail", "视频解析明细", r.id + ":" + r.revision) : "";
+  } catch { return ""; }
+}
+
+function renderVideoGuide(panel, did, data) {
+  const v = data.video || {};
+  const rows = data.blocks.map((b,index) => ({...b, index, at:videoPosition(b.locator)})).filter(b => b.at);
+  const frames = new Set(rows.filter(r => r.at.kind === "frame-ocr").map(r => r.at.seconds));
+  const inferred=!v.frame_times && Number.isInteger(v.frames) && v.frames>0 && v.frames<=1000 && v.interval>0;
+  const times=inferred ? Array.from({length:v.frames},(_,i)=>Number((i*v.interval).toFixed(1))) : v.frame_times;
+  for (const time of times || []) {
+    if (!frames.has(time)) rows.push({at:videoPosition(`video[${time}s]/frame-ocr`), text:""});
+  }
+  rows.sort((a,b) => a.at.seconds - b.at.seconds);
+  const count = kind => rows.filter(r => r.text && r.at.kind === kind).length;
+  const subs = v.subtitle_tracks === 0 ? "无独立字幕轨，画面内字幕请看「画面文字」。"
+    : v.subtitle_tracks && !v.subtitles ? "有字幕轨，未提取到文本字幕。" : "";
+  panel.innerHTML = `<div class="guide-title">视频解析明细</div>
+    <p>${v.frames == null ? "旧版本未记录抽帧数" : `约每 ${Number(v.interval).toFixed(1)} 秒抽帧，共 ${Number(v.frames)} 张`}</p>
+    <small>画面文字 ${count("frame-ocr")} 帧 · 独立字幕 ${count("subtitle")} 段 · 语音转写 ${count("asr")} 段</small>
+    <small>${subs}${inferred?"旧视频的采样时间按记录的抽帧间隔估算。":""}点击时间定位原画面，可从此处播放核对。</small>
+    <select aria-label="解析类型">
+      <option value="text">全部可检索文字</option>
+      <option value="frame-ocr">画面文字（含画面内字幕）</option>
+      <option value="subtitle">独立字幕</option>
+      <option value="asr">语音转写</option>
+      ${times ? '<option value="frames">全部抽帧（含无文字画面）</option>' : ""}
+    </select>
+    <input type="search" aria-label="在视频内查找" placeholder="在视频内查找文字">
+    ${projectVideos.has(did) && !v.frame_ocr_version && v.duration ?
+      '<small>旧版抽帧较稀。搜索时自动补查当前画面，补查结果仅本次可见。</small>' +
+      action("upgrade-frames", "补识别项目视频字幕", did.split("-")[1]) : ""}
+    <small>中文词组支持同音查找，三个字起可提示一处错字。候选请回看原视频。</small>
+    <small role="status"></small><small class="sound-status"></small><div class="video-rows"></div>`;
+  const filter = panel.querySelector("select"), search = panel.querySelector("input");
+  const list = panel.querySelector(".video-rows");
+  const normalize = value => value.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+  const checked = new Map();
+  let timer, pending, matchTimer, matchRequest, matchTerm;
+  let tags = new Map();
+  const extra = panel.querySelector(".sound-status");
+  function findCandidates(term) {
+    if (matchTerm === term) return;
+    matchTerm = term;
+    tags.clear();
+    clearTimeout(matchTimer);
+    matchRequest?.abort();
+    extra.textContent = "";
+    if (!/^[\u3400-\u9fff]{2,24}$/u.test(term)) return;
+    extra.textContent = "正在查找同音和近似片段…";
+    matchTimer = setTimeout(async () => {
+      if (!list.isConnected || !previewOpen()) return;
+      const request = matchRequest = new AbortController();
+      try {
+        const result = await api(`/api/video-match?id=${encodeURIComponent(did)}`,
+          {query:term,revision:data.revision},false,request.signal);
+        if (request.signal.aborted || !list.isConnected) return;
+        tags = new Map(result.matches);
+        extra.textContent = "";
+        draw();
+      } catch (error) {
+        if (request.signal.aborted || !list.isConnected) return;
+        if ([401,402,403].includes(error.status)) modal("预览已关闭",empty("请重新核对权限",error.message));
+        else extra.textContent = "近似查找未完成，当前仅显示文字匹配。";
+      }
+    }, 320);
+  }
+  const status = panel.querySelector('[role="status"]');
+  function draw() {
+    clearTimeout(timer);
+    const term = normalize(search.value);
+    findCandidates(term);
+    const rank = row => ({"同音候选":1, "近似候选":2})[tags.get(row.index)] || 0;
+    const matched = rows.filter(({at,text,index}) => (filter.value === "frames" ? at.kind === "frame-ocr" :
+      text && (filter.value === "text" || at.kind === filter.value)) && (normalize(text).includes(term) || tags.has(index)));
+    matched.sort((a,b) => rank(a) - rank(b));
+    const current = state.preview;
+    const checkFrame = term && current?.did === did && !current.play &&
+      ["text","frame-ocr","frames"].includes(filter.value) &&
+      !matched.some(row => !rank(row) && row.at.kind === "frame-ocr" && row.at.seconds === current.page - 1);
+    status.textContent = matched.length ? `共 ${matched.length} 条` :
+      filter.value === "subtitle" && v.subtitle_tracks === 0 ? "原视频没有独立字幕轨" : "已识别文字中没有匹配的片段";
+    if (checkFrame && !checked.has(current.page)) {
+      status.textContent = (matched.length ? `找到 ${matched.length} 条，` : "") + "正在补查当前画面…";
+      if (pending !== current) timer = setTimeout(async () => {
+        if (!previewOpen() || state.preview !== current || !list.isConnected) return;
+        const signal = previewRequest.signal;
+        pending = current;
+        try {
+          const result = await api(`/api/frame-text?id=${encodeURIComponent(did)}&page=${current.page}&revision=${current.revision}`, undefined, false, signal);
+          if (signal.aborted || state.preview !== current || !list.isConnected) return;
+          if (result.revision !== current.revision) throw Error("资料版本已变化，请重新打开。");
+          checked.set(current.page, result.text);
+          const seconds = current.page - 1;
+          if (result.text && !rows.some(r => r.at.kind === "frame-ocr" && r.at.seconds === seconds && normalize(r.text) === normalize(result.text))) {
+            rows.push({at:videoPosition(`video[${seconds}s]/frame-ocr`), text:result.text, live:true});
+            rows.sort((a,b) => a.at.seconds - b.at.seconds);
+          }
+          draw();
+        } catch (error) {
+          if (signal.aborted || state.preview !== current || !list.isConnected) return;
+          if ([401,402,403].includes(error.status)) modal("预览已关闭",empty("请重新核对权限",error.message));
+          else status.textContent = "当前画面补查失败，请重试。" + error.message;
+        } finally {
+          if (pending === current) pending = null;
+        }
+      }, 300);
+    }
+    list.replaceChildren();
+    let n = 0;
+    function more() {
+      list.querySelector(".video-more")?.remove();
+      for (const {at,text,live,index} of matched.slice(n,n+60)) {
+        list.insertAdjacentHTML("beforeend", `<article>${action("match-preview", at.label + (live ? " · 本次补识别" : tags.has(index) ? " · " + tags.get(index) : ""), did + ":" + at.page)}
+          ${text ? `<p>${esc(text)}</p>` : "<small>未识别到文字</small>"}</article>`);
+        n++;
+      }
+      if (n < matched.length) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "video-more";
+        button.textContent = "显示更多片段";
+        button.onclick = more;
+        list.append(button);
+      }
+    }
+    more();
+  }
+  panel.refreshFrame = filter.onchange = search.oninput = draw;
+  draw();
+}
+function videoJump(source) {
+  const at = videoPosition(source.locator);
+  if (!at) return "";
+  if(source.projectVideo) return action("match-preview","查看 "+at.start+" 画面",source.projectVideo+":"+at.page);
+  const [id, revision] = String(source.id).split(":");
+  const doc = state.docs.find(d => d.id === id && Number(d.current_revision) === Number(revision));
+  return doc ? " " + action("match-preview", "查看 " + at.start + " 画面", id + ":" + at.page) : "";
+}
+const citationLabel = (source) =>
+  [libraryLabel(source.library), source.source, videoPosition(source.locator)?.label || source.locator, source.video_match,
+    ...(source.clauses || [])].filter(Boolean).join(" · ");
+const answerParagraph = (paragraph, sources) => {
+  if (typeof paragraph === "string") return esc(paragraph);
+  const numbers = [...new Set(paragraph.evidence_ids || [])]
+    .map((id) => sources.findIndex((source) => source.id === id) + 1)
+    .filter(Boolean);
+  return esc(paragraph.text) + numbers.map(number =>
+    `<small class="qa-citation">[${number}] ${esc(citationLabel(sources[number-1]))}</small>`).join("");
+};
+const isInternal = () => state.status.realm === "internal";
+const scopeText = () => isInternal()
+  ? "内部账号可检索有权使用的内部资料与本库已收录的公开法规。"
+  : "订阅账号仅可检索公开法规。";
+async function api(path, data, blob = false, signal) {
+  if (window.ANSHE_EMBEDDED) {
+    const video = /^\/api\/(preview-status|page|frame-text|video-match|video|preview)\?id=project-([a-f0-9]{24})-([a-f0-9]{16})(?:&|$)/.exec(path);
+    if (video) path = `/api/platform/project-file/${video[2]}/${video[3]}/${video[1]}?${path.split("?")[1]}`;
+    else if (!/^\/api\/(?:platform\/(?:security-center|project-center)$|projects\/[a-f0-9]{24}(?:\/(?:knowledge-qa|qa-status|cancel|rag-test|analyze))?$|settings$)/.test(path))
+      path = '/workspace/library' + path;
+  }
+  const r = await fetch(path, {
+    signal,
+    method: data === undefined ? "GET" : "POST",
+    headers: {
+      ...(state.token ? { Authorization: "Bearer " + state.token } : {}),
+      ...(data === undefined ? {} : { "Content-Type": data instanceof Blob ? "application/octet-stream" : "application/json" }),
+    },
+    body: data instanceof Blob ? data : data === undefined ? undefined : JSON.stringify(data),
+    cache: "no-store",
+  });
+  if (!r.ok) {
+    let v;
+    try {
+      v = await r.json();
+    } catch {
+      v = { error: "服务不可用，请刷新或查看服务日志" };
+    }
+    const error = Error(v.error || "请求未完成");
+    error.status = r.status;
+    if (r.status === 402 && v.code === "subscription_required") {
+      error.subscriptionRequired = true;
+      if (window.ANSHE_EMBEDDED) {
+        window.parent.postMessage({type: "anshe-subscription-required",
+          download: path.startsWith("/api/download")}, location.origin);
+      } else {
+        modal(error.message, '<p>关闭后可继续浏览和检索。开通后请重新执行刚才的操作。</p><div id="subscription-plans"></div>');
+        await views.billing($("#subscription-plans"));
+      }
+    }
+    throw error;
+  }
+  return blob ? { blob: await r.blob(), headers: r.headers } : r.json();
+}
+const label = (text, control, full = false) =>
+  `<label${full ? ' class="full"' : ""}>${esc(text)}${control}</label>`;
+const input = (name, type = "text", value = "", extra = "") =>
+  `<input name="${name}" type="${type}" value="${esc(value)}" ${extra}>`;
+const select = (name, items, value = "") =>
+  `<select name="${name}">${items.map(([k, v]) => `<option value="${esc(k)}"${String(k) === String(value) ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
+const status = (s) =>
+  `<span class="status ${s === "approved" || s === "completed" || s === "paid" ? "good" : ["draft", "failed", "partial", "interrupted", "pending"].includes(s) ? "warn" : ""}">${esc(names[s] || s)}</span>`;
+const date = (t) =>
+  t
+    ? new Date(t * 1000).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })
+    : "长期有效";
+function empty(title, text) {
+  return `<div class="empty"><strong>${esc(title)}</strong>${esc(text)}</div>`;
+}
+function categoryLabel(category, all) {
+  const labels = [],
+    seen = new Set();
+  while (category && !seen.has(category.id)) {
+    seen.add(category.id);
+    labels.unshift(category.name);
+    category = all.find((c) => c.id === category.parent_id);
+  }
+  return labels.join(" / ");
+}
+function table(headers, rows) {
+  return rows.length
+    ? `<div class="table-wrap" tabindex="0" role="region" aria-label="可左右滚动的数据表"><table><thead><tr>${headers.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+    : empty("暂无记录", "添加资料或执行操作后，记录会显示在这里。");
+}
+function action(name, text, id = "", cls = "") {
+  return `<button type="button" data-action="${name}" data-id="${esc(id)}" class="${cls}">${esc(text)}</button>`;
+}
+function modal(title, html) {
+  if (previewRequest) releasePreview();
+  $("#detail-title").textContent = title;
+  $("#detail-content").innerHTML = html;
+  if (!$("#detail").open) $("#detail").showModal();
+}
+function form(title, fields, save, submit = "保存") {
+  modal(
+    title,
+    `<form id="detail-form"><div class="form-grid">${fields}</div><div class="form-actions"><button class="primary">${submit}</button>${action("close", "取消")}</div></form>`,
+  );
+  $("#detail-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.submitter;
+    b.disabled = true;
+    try {
+      await save(new FormData(e.target));
+      $("#detail").close();
+      if (state.token || (window.ANSHE_EMBEDDED && state.user)) await render();
+      message("已保存");
+    } catch (err) {
+      message(err.message, true);
+    } finally {
+      b.disabled = false;
+    }
+  };
+}
+async function connect() {
+  state.user = await api("/api/me");
+  state.status = await api("/api/status");
+  $("#login-view").hidden = true;
+  $("#app").hidden = false;
+  $("#account-name").textContent = state.user.name;
+  $("#account-role").textContent = names[state.user.role];
+  $("#realm-label").textContent = names[state.status.realm];
+  const superadmin = state.user.role === "superadmin",
+    admin = superadmin || state.user.role === "department_admin";
+  let nav = ["files", "qa", "jobs", "messages", "settings"];
+  if (admin)
+    nav = [
+      "files",
+      "qa",
+      "jobs",
+      "users",
+      ...(superadmin ? ["knowledge", "evaluation", "overview", "audit", ...(window.ANSHE_EMBEDDED ? ["security"] : [])] : []),
+      "messages",
+      "settings",
+    ];
+  if (state.status.realm === "commercial")
+    nav.splice(nav.indexOf("messages"), 0, "billing");
+  if (state.status.billing_only) nav = ["billing"];
+  $("nav").innerHTML = nav
+    .map(
+      (k) =>
+        `<a href="#${k}" data-page="${k}"><img src="${window.ANSHE_EMBEDDED ? '/workspace/library' : ''}/assets/ui-icons/${routes[k][2]}.svg" alt="">${routes[k][0]}</a>`,
+    )
+    .join("");
+  state.page = nav.includes(location.hash.slice(1)) ? location.hash.slice(1) : nav[0];
+  await render();
+}
+async function render() {
+  const target = $("#content");
+  clearTimeout(state.poll);
+  const r = routes[state.page];
+  $("#page-title").textContent = r[0];
+  $("#page-description").textContent = r[1];
+  for (const a of $("nav").children)
+    a.setAttribute(
+      "aria-current",
+      a.dataset.page === state.page ? "page" : "false",
+    );
+  target.innerHTML = '<p class="loading">正在读取当前实例…</p>';
+  try {
+    await views[state.page](target);
+  } catch (e) {
+    target.innerHTML = empty("本次读取未完成", e.message);
+    message(e.message, true);
+  }
+}
+const views = {
+  async evaluation(el) {
+    const docs = await api("/api/documents");
+    el.innerHTML = `<form id="evaluation-form" class="panel"><h2>单题检索评测</h2><div class="form-grid">${label("评测问题", input("query", "text", "", "required"), true)}${label("返回文件数量 K", input("k", "number", 5, 'min="1" max="20" required'))}<div class="full"><h3>人工确认的全部相关资料</h3><p class="hint">先阅读原件判断相关性，再勾选。未标完整会低估或高估检索效果。</p>${docs.map((d) => `<label class="actions"><input type="checkbox" name="relevant_documents" value="${d.id}">${esc(d.name)}</label>`).join("")}</div></div><div class="form-actions"><button class="primary">运行检索评测</button></div></form><div id="evaluation-result"></div>`;
+    $("#evaluation-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target),
+        b = e.submitter;
+      b.disabled = true;
+      try {
+        const r = await api("/api/evaluate", {
+          k: Number(f.get("k")),
+          cases: [
+            {
+              query: f.get("query"),
+              relevant_documents: f.getAll("relevant_documents"),
+            },
+          ],
+        });
+        $("#evaluation-result").innerHTML =
+          `<section class="panel"><h2>当前题目结果</h2><p>Precision@${r.k}：${(r.precision_at_k * 100).toFixed(1)}% · Recall@${r.k}：${(r.recall_at_k * 100).toFixed(1)}% · MRR：${r.mrr.toFixed(3)}</p><p class="hint">${esc(r.limitation)}</p>${table(
+            ["返回文件", "命中位置"],
+            r.rows[0].returned.map(
+              (d) =>
+                `<tr><td>${esc(d.name)}</td><td>${esc(d.locator)}</td></tr>`,
+            ),
+          )}</section>`;
+      } catch (err) {
+        message(err.message, true);
+      } finally {
+        b.disabled = false;
+      }
+    };
+  },
+  async security(el) {
+    const s = await api("/api/platform/security-center");
+    if(state.page!=="security")return;
+    const counts = x => x == null ? "暂不可读" : x.toLocaleString("zh-CN");
+    const test = s.tests;
+    const scopes = {public_regulation:"公共法规",internal:"企业内部资料"};
+    const modes = {preview:"仅预览",download:"预览与下载",qa:"仅问答",deny:"禁止访问"};
+    const rows = s.storage.map(node=>{
+      const internal = node.realm==="internal";
+      const checks = [["database_ready","资料数据库"],["index_directory_ready","向量索引目录"],
+        ["originals_directory_ready","加密原件目录"],["key_file_ready","存储密钥文件"]];
+      return `<article class="domain-card ${internal?"private":"public"}">
+        <div class="domain-entry">${internal?"内部员工":"订阅账号"} <span>↓</span> 身份认证与权限校验</div>
+        <h3>${internal?"内部私有库":"对外商用库"}</h3>
+        <p>${internal?"授权内部资料 · 本域公共法规":"仅本域公共法规"}</p>
+        <div class="domain-totals"><div>在库文档<strong>${counts(node.documents)}</strong>
+          <small>已审核 ${counts(node.approved)} · 公共法规 ${counts(node.public)}</small></div>
+          <div>已存向量点<strong>${counts(node.vectors)}</strong><small>${counts(node.collections)} 个索引集合</small></div></div>
+        <ul>${checks.map(([k,v])=>`<li>${v}<b class="${node[k]?'ready':'missing'}">${node[k]?"就绪":"待检查"}</b></li>`).join("")}</ul>
+        </article>`;
+    });
+    el.innerHTML = `<section class="panel security-view">
+      <div class="toolbar"><h2>隔离拓扑</h2><span>${s.mode==="local"?"本机联合调试":"独立部署"} · ${esc(date(s.timestamp))}</span><button id="refresh-security">刷新统计</button></div>
+      <div class="domain-map">${rows.join('<div class="domain-divider">禁止跨库检索</div>')}</div>
+      <p class="hint">${rows.length===1?"当前只展示本域，另一域的统计不可见。":"仅内部主管理员在本机联合模式可查看两域汇总。"}文档按当前版本计，排除回收站与个人项目。向量按磁盘上的 Qdrant 点计，按需生成，不同授权范围及历史缓存可能重复。</p></section>
+      <section class="panel"><h2>数据白名单与权限策略</h2>
+      <p>当前域允许入库的分类　<strong>${s.allowed.map(k=>scopes[k]).join("、")}</strong></p>
+      <p>法规联网采集仅允许 HTTPS 的 *.gov.cn 政府站点。商用入库须通过服务端来源校验，个人项目不自动共享。</p>
+      <p>主管理员管理本域，部门管理员仅管理本部门。普通员工按已审核文件的显式授权访问，未授权默认拒绝。订阅账号仅访问本域公开资料及自己的项目，问答与导出需要有效订阅。</p>
+      <h3>本域文件授权条数</h3><div class="grant-counts">${Object.entries(modes).map(([mode,title])=>`<span>${title} <b>${s.grants[mode]||0}</b></span>`).join("")}</div></section>
+      <section class="panel"><h2>越权与访问拦截记录</h2><p class="hint">本域最近 50 条拒绝记录，包括权限不足、登录失败、订阅限制与限流。按编号可在审计记录中核对。</p>
+      ${s.events.length ? table(["编号","时间","账号","拦截事项","接口类别"],s.events.map(e=>`<tr><td>${e.id}</td><td>${esc(date(e.at))}</td><td>${esc(e.account)}</td><td>${esc(({denied:"访问被拒绝",login_denied:"登录失败",rate_limit:"访问限流",subscription_required:"需要订阅",project_view:"项目查看",project_change:"项目操作",report_export:"报告导出",project_qa:"项目问答"})[e.action]||e.action)}</td><td>${esc(e.endpoint||"—")}</td></tr>`)) : "<p>目前没有拒绝记录。</p>"}</section>
+      <section class="panel"><h2>安全测试结果</h2>${test ? `<p>${esc(test.date)} · 本机自动化回归快照</p>
+      ${table(["检查范围","通过","失败或异常","跳过"],test.groups.map(g=>`<tr><td>${esc(g.name)}</td><td>${g.passed}</td><td>${g.failed}</td><td>${g.skipped}</td></tr>`))}` : "<p>当前版本未提供测试记录。</p>"}
+      <p class="hint">仅反映记录日期的测试环境。生产部署和第三方渗透测试仍需单独验收。</p></section>`;
+    $("#refresh-security").onclick=render;
+  },
+  async overview(el) {
+    const [stats, info] = await Promise.all([
+      api("/api/statistics"),
+      api("/api/status"),
+    ]);
+    const billing = info.realm === "commercial" ? `<section class="panel"><h2>商用订单与付费账号</h2>${table(
+      ["指标", "数量或金额"],
+      [
+        ["客户账号总数", stats.customer_accounts],
+        ["累计付费账号", stats.paid_customers],
+        ["有效付费账号", stats.active_customers],
+        ["已到期付费账号", stats.expired_customers],
+        ["已支付订单", stats.paid_orders],
+        ["续费订单", stats.renewal_orders],
+        ["已确认订单金额", `¥${(stats.paid_amount_cents / 100).toFixed(2)}`],
+      ].map(([label, value]) => `<tr><td>${label}</td><td>${esc(value)}</td></tr>`),
+    )}<p class="hint">付费账号按已确认支付的订单去重。续费包含同一账号首单之后已支付的订单。有效账号须在有效期内且未禁用。可在套餐与订阅中核对订单与支付时间。</p></section>` : "";
+    el.innerHTML = `<dl class="counter-list">${[
+      ["documents", "资料"],
+      ["accounts", "账号"],
+      ["requests", "已鉴权请求"],
+      ["api_requests", "API 密钥调用"],
+      ["questions", "问答检索"],
+      ["downloads", "原件下载调用"],
+      ["denied", "拒绝访问"],
+    ]
+      .map(([k, v]) => `<div><dt>${v}</dt><dd>${esc(stats[k])}</dd></div>`)
+      .join("")}</dl><p class="hint">仅统计当前库。API 密钥调用包含在已鉴权请求中，历史请求日志未区分凭据类型。问答以实际检索次数计。</p>${billing}<section class="panel"><h2>本地处理能力</h2>${table(
+      ["适配器", "状态"],
+      Object.entries(info.capabilities).map(
+        ([k, v]) =>
+          `<tr><td>${esc({ office: "Office转PDF / 旧格式转换", cad_dwg: "DWG转换", cad_dxf: "DXF解析", video: "视频帧和字幕", asr: "本地语音识别", pdf: "PDF原件预览", images: "图片预览", ocr: "离线OCR模型" }[k] || k)}</td><td>${status(v ? "completed" : "failed")}</td></tr>`,
+      ),
+    )}<p class="hint">缺失依赖会阻止相应格式处理，不会伪报解析成功。模型：${info.local_model_configured ? "已配置独立内网服务" : "未配置，请由管理员设置启动环境"}。</p></section><section class="panel"><h2>隔离与留存</h2><p>${esc(info.storage)}</p><p class="hint">当前页面只连接${esc(names[info.realm])}。另一个库需在另一实例独立登录。审计最早记录：${esc(date(stats.audit_oldest))}；日志不自动删除，生产环境需配置备份与磁盘告警。</p></section>`;
+  },
+  async files(el) {
+    const admin = ["superadmin", "department_admin"].includes(state.user.role);
+    const [docs, categories] = await Promise.all([
+      api("/api/documents"),
+      api("/api/categories"),
+    ]);
+    state.docs = docs;
+    state.categories = categories;
+    state.selected = new Set(
+      [...state.selected].filter((id) => docs.some((d) => d.id === id)),
+    );
+    el.innerHTML = `<p class="scope-note">${esc(scopeText())}</p><div class="toolbar">${label("文件名称", '<input id="file-filter" type="search" placeholder="搜索文件名">')}${label("分类", select("category-filter", [["", "全部分类"], ...categories.map((c) => [c.id, categoryLabel(c, categories)])]))}${label(
+      "状态",
+      select("status-filter", [
+        ["", "全部状态"],
+        ["draft", "待审核"],
+        ["approved", "已启用"],
+        ["retired", "已下架"],
+      ]),
+    )}${docs.some(d => d.classification === "public_regulation") ? label("法规效力", select("validity-filter", [
+      ["", "全部资料"], ...["current","unknown","upcoming","expired","repealed","revised","superseded"].map(k => [k, names[k]])
+    ])) : ""}${admin ? action("upload", "上传资料", "", "primary") + (state.user.role === "superadmin" ? action("category", "新增分类") : "") + action("trash", "回收站") : ""}</div>${admin ? `<div class="batch"><span id="selected-count">已选择 ${state.selected.size} 份</span>${action("approve", "审核启用")}${action("retire", "下架")}${action("batch-category", "移至分类")}${action("grant", "设置权限")}${action("batch-update", "批量更新")}${state.user.role === "superadmin" ? action("export-files", "导出所选原件") : ""}${action("delete", "移入回收站", "", "danger")}</div>` : ""}<div id="documents-table"></div>`;
+    const draw = () => {
+      const query = $("#file-filter").value.toLowerCase(),
+        cat = $("[name=category-filter]").value,
+        st = $("[name=status-filter]").value,
+        validity = $("[name=validity-filter]")?.value;
+      const filtered = docs.filter(
+        (d) =>
+          d.name.toLowerCase().includes(query) &&
+          (!cat || d.category_id === cat) &&
+          (!st || d.status === st) &&
+          (!validity || d.validity_status === validity),
+      );
+      $("#documents-table").innerHTML = table(
+        [
+          ...(admin ? ["选择"] : []),
+          "资料名称",
+          "归属 / 分类",
+          "修订 / 状态",
+          "操作",
+        ],
+        filtered.map(
+          (d) =>
+            `<tr>${admin ? `<td><input type="checkbox" data-select="${d.id}" aria-label="选择${esc(d.name)}"${state.selected.has(d.id) ? " checked" : ""}></td>` : ""}<td class="filename">${action("preview", d.name, d.id, "preview-name")}${d.parse_status === "original_only" ? "<small>原件已归档，暂无可检索文本</small>" : ""}</td><td>${esc(d.department || "未指定部门")}<small>${esc(categories.find((c) => c.id === d.category_id)?.name || "未分类")}</small></td><td>v${esc(d.current_revision)} ${status(d.status)}${d.validity_status ? status(d.validity_status) : ""}</td><td><div class="actions">${action("preview", "预览", d.id)}${d.permission === "download" && videoName(d.name) ? action("video-detail", "视频解析明细", d.id) : ""}${d.permission === "download" ? action("history", "版本历史", d.id) + action("interpretation", "知识加工", d.id) : ""}${d.permission === "download" || d.download_requires_subscription ? action("download", "下载", d.id) : ""}${admin ? action("update", "上传新版", d.id) : ""}</div></td></tr>`,
+        ),
+      );
+    };
+    $("#file-filter").oninput = draw;
+    $("[name=category-filter]").onchange = draw;
+    $("[name=status-filter]").onchange = draw;
+    $("[name=validity-filter]")?.addEventListener("change", draw);
+    draw();
+  },
+  async qa(el) {
+    const [categories,projects,docs,settings]=await Promise.all([
+      api("/api/categories"),loadProjects(),api("/api/documents"),
+      window.ANSHE_EMBEDDED ? api("/api/settings").catch(()=>({})) : {}
+    ]);
+    const scopes=isInternal()?[["","本域全部授权知识"],["internal","内部知识库"],["public_regulation","公共知识库 · 法规"]]:[["public_regulation","公共知识库 · 法规"]];
+    if(state.page!=="qa")return;
+    const pid=new URLSearchParams(location.search).get("project_id");
+    if(window.ANSHE_EMBEDDED) scopes.push(["project","当前项目资料"]);
+    const advanced = `<details class="full search-options"><summary>高级筛选与全文检索</summary><div class="form-grid">
+      ${label("文件名包含", input("filename", "search", "", 'maxlength="200"'))}
+      ${label("文件后缀", input("extension", "text", "", 'placeholder="例如 pdf、docx、mp4" maxlength="12"'))}
+      ${isInternal() ? label("所属部门", input("department", "text", "", 'maxlength="120"')) : ""}
+      ${label("法规行业", select("industry", [["", "不限"], ...["工贸","危化","矿山","交通","建筑","通用安全"].map(i => [i, i])]))}
+      ${label("法规状态", select("validity", [["","全部可检索资料"],["current","现行"],["unknown","待核验"]]))}
+      ${label("仅检索资料时的匹配方式", select("match", [["hybrid","智能检索"],["phrase","全文 · 完整短语"],["all","全文 · 同一片段包含所有词"]]))}
+      </div><p class="hint">分类包含子分类。全文多词用空格分隔。生成回答时保留筛选条件，使用智能检索。已废止或未生效资料可在资料管理中查阅。</p></details>`;
+    el.innerHTML = `<form id="question-form" class="panel"><p class="scope-note">${esc(scopeText())}</p><div class="form-grid">${label("检索范围", select("classification", scopes))}${label("所属项目",select("project",projects.length?projects.map(p=>[p.id,p.name]):[["","请先在报告编制中新建项目"]],pid))}${label("项目问答模型",select("model",[["","自动选择私有模型"]]))}${label(
+      "任务",
+      select("task", [
+        ["ask", "回答问题"],
+        ["summary", "资料总结"],
+        ["interpret", "条款解读"],
+        ["plan", "应急预案草稿"],
+      ]),
+    )}${label("分类范围", select("category_id", [["", "全部有权使用的资料"], ...categories.map((c) => [c.id, categoryLabel(c, categories)])]))}${advanced}${label("问题或编写要求", '<textarea name="query" rows="4" maxlength="1000" placeholder="请输入问题或总结主题。视频可问「视频第 20 秒附近说了什么？」" required></textarea>', true)}<details class="full"><summary>指定多份资料</summary><p class="hint">仅预览资料不参与问答或编写。仅问答资料由系统自动检索，不提供原文。</p><div id="compose-docs"></div></details></div><div class="form-actions"><button class="primary">生成有依据的回答</button><button type="submit" name="search-only">仅检索资料</button></div><p class="hint">仅检索相关证据片段；当前服务不使用外部云模型。缺少事实会明确提示。</p></form><div id="answer"></div>`;
+    state.docs = docs;
+    const form=$("#question-form");
+    const scope=form.elements.classification;
+    const project=form.elements.project;
+    const model=form.elements.model;
+    const note=form.querySelector(".scope-note"), detail=form.lastElementChild;
+    const hint=detail.textContent;
+    const sync=()=>{
+      const personal=scope.value==="project";
+      for(const field of [project,model])field.closest("label").hidden=!personal;
+      for(const node of [form.elements.task.closest("label"),form.elements.category_id.closest("label"),...form.querySelectorAll("details")])
+        node.hidden=personal;
+      note.textContent=personal?"仅使用所选项目已读取的事实资料，不查询共享库。":scopeText();
+      detail.textContent=personal?"问答仅使用本机或内网模型。仅检索资料不调用问答模型。":hint;
+      form.elements.query.maxLength=personal?500:1000;
+      $("#answer").replaceChildren();
+      $("#compose-docs").innerHTML=docs.filter(d=>!personal&&(!scope.value||d.classification===scope.value))
+        .map(d=>`<label class="actions"><input type="checkbox" name="document-id" value="${esc(d.id)}">${esc(d.name)}</label>`).join("");
+    };
+    scope.onchange=project.onchange=sync;
+    sync();
+    if(window.ANSHE_EMBEDDED){
+      for(const m of (settings.models||[]).filter(m=>m.private_qa))model.add(new Option([m.name,m.model,m.base_url].filter(Boolean).join(" · "),m.id));
+      if(settings.models?.some(m=>m.private_qa&&m.id===settings.default_model_id)) model.value=settings.default_model_id;
+    }
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const answerElement = $("#answer");
+      const f = new FormData(e.target),
+        task = f.get("task"),
+        ids = f.getAll("document-id");
+      const b = e.submitter;
+      const searchOnly = b.name === "search-only";
+      const filters = {ids, match: searchOnly ? f.get("match") : "hybrid"};
+      for (const key of ["category_id", "classification", "department", "filename", "industry", "extension", "validity"]) {
+        const value = f.get(key)?.trim();
+        if (value) filters[key] = value;
+      }
+      const previous = Array.from(answerElement.childNodes);
+      const controls=[...form.querySelectorAll("button:enabled,select:enabled")];
+      controls.forEach(c=>c.disabled=true);
+      if (!searchOnly) b.textContent = "正在检索并生成…";
+      answerElement.innerHTML = '<p class="loading">正在处理请求…</p>';
+      try {
+        let data;
+        if(scope.value==="project"){
+          const p=projects.find(p=>p.id===project.value);
+          if(!p)throw Error("请先创建项目并读取资料");
+          const base="/api/projects/"+p.id;
+          const question=f.get("query").trim();
+          const key=s=>{
+            const file=p.files.find(file=>file.video&&file.active&&file.sha256===s.sha256);
+            return file?videoKey(p,file):"";
+          };
+          if(searchOnly){
+            const r=await api(base+"/rag-test",{scope:"project",operation:"search",query:question,limit:10});
+            answerElement.innerHTML=r.results.length?table(["项目资料","位置","内容"],r.results.map(s=>{
+              const time=videoPosition(s.locator);
+              return `<tr><td>${esc(s.source)}</td><td>${esc(time?.label||s.locator)} ${esc(s.video_match)}
+                ${time&&key(s)?action("match-preview","视频解析明细",key(s)+":"+time.page):""}</td><td>${esc(s.text)}</td></tr>`;
+            })):empty("未找到相关项目资料","请核对项目及资料读取状态。");
+            return;
+          }
+          await api(base+"/knowledge-qa",{scope:"project",question,model_id:model.value||undefined});
+          answerElement.innerHTML='<section class="panel"><p></p>'+action("stop-project-qa","停止本次回答",p.id)+'</section>';
+          while(answerElement.isConnected){
+            await new Promise(resolve=>setTimeout(resolve,1000));
+            const r=await api(base+"/qa-status");
+            if(r.busy && r.current_operation==="knowledge-qa"){
+              answerElement.querySelector("p").textContent=r.message||"正在生成项目回答…";
+              continue;
+            }
+            if(r.qa_result?.scope!=="project" || r.qa_result.question!==question)throw Error(r.error||r.message||"任务已停止");
+            data=r.qa_result;
+            data.sources=data.sources.map(s=>({...s,library:"project",projectVideo:key(s)}));
+            data.validity_warnings??=[];
+            break;
+          }
+          if(!data)return;
+        } else if (searchOnly) {
+          const result = await api("/api/search", {query: f.get("query"), filters});
+          if (!result.results.length) {
+            answerElement.innerHTML = empty("未找到可展示的资料", "可放宽筛选条件或切换检索方式。仅问答资料请通过生成回答使用。");
+            return;
+          }
+          answerElement.innerHTML = `<section class="panel"><h2>检索结果</h2>${table(
+            ["资料来源","所属库","位置","操作"], result.results.map(s => {
+              const second = /^video\[(\d+(?:\.\d+)?)s/.exec(s.locator || "")?.[1];
+              const page = second ? Math.floor(Number(second)) + 1 : /page\[(\d+)\]/i.exec(s.locator || "")?.[1] || "1";
+              return `<tr><td>${esc(s.source)}</td><td>${esc(libraryLabel(s.library))}</td><td>${esc(videoPosition(s.locator)?.label || s.locator)} ${esc(s.video_match)}${s.text && state.docs.some(d => d.id === s.document_id && d.permission === "download") ? `<br><small>${esc(s.text.slice(0,120))}${s.text.length > 120 ? "…" : ""}</small>` : ""}${s.source_heading ? `<br><small>${esc(s.source_heading)}</small>` : ""}</td><td>${action("match-preview", "预览", s.document_id + ":" + page)}</td></tr>`;
+            })
+          )}</section>`;
+          return;
+        }
+        if(!data) data = await api(task === "ask" ? "/api/ask" : "/api/compose", {
+          query: f.get("query"),
+          task,
+          async: task === "ask" || ids.length > 0,
+          filters,
+        });
+        if (data.state === "queued" && task === "ask") {
+          data = await waitAnswer(data.id);
+        } else if (data.state === "queued") {
+          state.page = "jobs";
+          location.hash = "jobs";
+          await render();
+          message("已按资料拆分提交；每份处理后保存，可在任务中查看或停止。");
+          return;
+        }
+        answerElement.innerHTML = `<section class="panel answer"><h2>知识助手</h2><p class="hint">AI 生成内容仅供参考，请核验引用原文、版本和适用范围。</p>${data.paragraphs.map((p) => `<p>${answerParagraph(p, data.sources)}</p>`).join("")}${data.missing.length ? `<h3>资料不足或待确认</h3><ul>${data.missing.map((x) => `<li>${esc(typeof x === "string" ? x : x.text || JSON.stringify(x))}</li>`).join("")}</ul>` : ""}<details><summary>来源详情 · ${data.sources.length} 条</summary>${data.sources.map((s, index) => `<p class="sources">[${index + 1}] ${esc(citationLabel(s))}${videoJump(s)}</p>`).join("")}</details>${data.validity_warnings.map((w) => `<p class="hint">${esc(w)}</p>`).join("")}</section>`;
+      } catch (err) {
+        if (err.subscriptionRequired) answerElement.replaceChildren(...previous);
+        else answerElement.innerHTML = empty("本次未生成", err.message);
+      } finally {
+        controls.forEach(c=>c.disabled=false);
+        b.textContent = searchOnly ? "仅检索资料" : "生成有依据的回答";
+      }
+    };
+  },
+  async jobs(el) {
+    const [library,projects] = await Promise.all([api("/api/jobs"),loadProjects()]);
+    let more=library.length===100;
+    while(more && library.length<(state.jobLimit||100)){
+      const next=await api("/api/jobs?offset="+library.length);
+      library.push(...next);
+      more=next.length===100;
+    }
+    if(state.page!=="jobs")return;
+    const labels={"upload-file":"项目上传","template-upload":"模板上传",share:"纳入内部知识库",analyze:"项目解析",generate:"报告生成",assembly:"组装总稿",preflight:"资料预检",
+      "knowledge-qa":"项目问答","structured-extract":"结构化提取",upload:"资料解析入库",feed:"官方来源检查",answer:"知识问答",compose:"分文档编写"};
+    const rows=library.map(r=>({...r,scope:"library",name:"共享知识库",description:progressText(r.progress),
+      buttons:["queued","running"].includes(r.state)?action("cancel-job","停止",r.id):
+        ["compose","answer"].includes(r.kind)?action("job-result","查看已完成结果",r.id):videoJobLink(r)}));
+    for(const p of projects) {
+      const project={scope:p.id,name:p.name,buttons:action("open-project","打开项目",p.id)};
+      for(const t of p.tasks) rows.push({...project,...t,description:t.progress,
+        buttons:t.state==="running" && !["share","upload-file","template-upload"].includes(t.kind)?action("stop-project","停止",p.id):project.buttons});
+      for(const f of p.files) rows.push({...project,kind:"项目上传",state:"completed",created:f.uploaded,
+        description:f.name+" · "+(!f.active?"暂不使用":f.read_status||"待读取"),
+        buttons:f.active && f.video && f.read_status?.includes("抽帧") ?
+          action("match-preview","视频解析明细",videoKey(p,f)+":1")+project.buttons:project.buttons});
+    }
+    rows.sort((a,b)=>b.created-a.created);
+    el.innerHTML=`<div class="toolbar">${label("所属项目",select("job-project",[["","全部任务"],["library","共享知识库"],...projects.map(p=>[p.id,p.name])],state.jobScope))}
+      <button id="reload-jobs">刷新任务</button></div><div id="job-rows"></div>${more?'<button id="more-jobs">加载更早的知识库任务</button>':""}`;
+    if(more)$("#more-jobs").onclick=()=>{state.jobLimit=library.length+100;render();};
+    const filter=$('[name="job-project"]');
+    const draw=()=>{
+      state.jobScope=filter.value;
+      if(more)$("#more-jobs").hidden=!!filter.value&&filter.value!=="library";
+      const visible=rows.filter(r=>!filter.value||r.scope===filter.value);
+      $("#job-rows").innerHTML=visible.length?table(["所属项目","任务","状态","处理说明","提交时间","操作"],
+        visible.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(labels[r.kind]||r.kind)}</td><td>${status(r.state)}</td><td class="filename">${esc(r.description)}</td><td>${r.created?esc(date(r.created)):"—"}</td><td>${r.buttons}</td></tr>`)):
+        empty("暂无任务","上传资料或开始编写后，任务会出现在这里。");
+    };
+    filter.onchange=draw;
+    $("#reload-jobs").onclick=render;
+    draw();
+    const url=new URL(location.href);
+    if(url.searchParams.has("video")){
+      const did="project-"+url.searchParams.get("project_id")+"-"+url.searchParams.get("video");
+      url.searchParams.delete("video");
+      history.replaceState(null,"",url);
+      if(projectVideos.has(did)) await showPreview(did);
+    }
+    if (rows.some(r=>["queued","running"].includes(r.state)))
+      state.poll=setTimeout(()=>{if(state.page==="jobs")render();},5000);
+  },
+  async knowledge(el) {
+    const feeds = await api("/api/feeds");
+    const recommendations = await api("/api/feed-recommendations");
+    state.recommendations = recommendations;
+    const projectId = new URLSearchParams(location.search).get("project_id");
+    const projectTopics = window.ANSHE_EMBEDDED && projectId
+      ? await fetch("/api/knowledge/recommendations?project_id=" + encodeURIComponent(projectId))
+          .then((r) => r.ok ? r.json() : null).catch(() => null)
+      : null;
+    const suggestions = await api("/api/regulation-topics");
+    const topics = projectTopics?.topics || suggestions.topics;
+    state.regulationTopics = [...topics, ...suggestions.updates];
+    el.innerHTML = `<div class="toolbar">${action("new-feed", "添加官方订阅源", "", "primary")}${action("updates", "更新日志")}<p class="hint">启用后每日检查；失败一小时后重试。新内容和修订均需审核。</p></div>${table(
+      ["名称 / 官方页面", "类型", "最近检查", "状态 / 下次检查", "操作"],
+      feeds.map(
+        (f) =>
+          `<tr><td class="filename">${esc(f.name)}<small><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">打开政府来源</a></small></td><td>${({listing: "法规发布目录", standard_catalog: "标准目录", document: "单份法规"})[f.kind] || "官方来源"}</td><td>${f.last_checked ? esc(date(f.last_checked)) : "尚未检查"}</td><td>${f.error ? esc(f.error) : f.enabled ? "已启用" : "已停用"}<small>${f.next_check ? esc(date(f.next_check)) : "等待首次调度"}</small></td><td><div class="actions">${action("check-feed", "立即检查", f.id)}${action("snapshots", "结果 / 快照", f.id)}${action("edit-feed", "编辑", f.id)}</div></td></tr>`,
+      ),
+    )}<section class="panel"><h2>可直接添加的官方来源</h2>${recommendations.map((r, i) => `<p>${esc(r.name)} · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">政府原页</a> ${action("add-recommended-feed", "添加每日检查", i)}</p>`).join("")}<h2>适合建立的公开知识</h2><p>按业务选择安全生产法律、工贸重大事故隐患标准、危险化学品和有限空间规章，以及项目适用的地方文件。国家标准平台可能只公开目录或受版权限制，不能将目录摘要当作标准全文。</p><p class="hint">添加完整政府目录 URL 可发现新法规；每轮最多检查20个相关链接，未能取得全文时保留失败原因。来源白名单固定为 HTTPS 政府域名。</p></section>`;
+    if (window.ANSHE_EMBEDDED) {
+      const options = (items, offset) => items.map((topic, index) =>
+        `<option value="${offset + index}">${esc(topic.title)}</option>`).join("");
+      el.insertAdjacentHTML("afterbegin", `<section class="panel regulation-discovery"><h2>法规更新与补充推荐</h2>
+        <div class="regulation-picker">
+          <label>推荐主题或库内法规<select id="regulation-topic" aria-describedby="regulation-topic-reason">
+            <optgroup label="补充法规">${options(topics, 0)}</optgroup>
+            ${suggestions.updates.length ? `<optgroup label="检查库内法规更新">${options(suggestions.updates, topics.length)}</optgroup>` : ""}
+          </select></label>
+          ${action("discover-regulation", "查找官方文件", "", "primary")}
+        </div>
+        <p id="regulation-topic-reason" class="hint">${esc(state.regulationTopics[0]?.reason || "")}</p>
+        <div id="regulation-candidates" aria-live="polite" hidden></div></section>`);
+      const picker = $("#regulation-topic");
+      picker.onchange = () => {
+        $("#regulation-topic-reason").textContent = state.regulationTopics[Number(picker.value)]?.reason || "";
+        $("#regulation-candidates").replaceChildren();
+        $("#regulation-candidates").hidden = true;
+        const search = el.querySelector('[data-action="discover-regulation"]');
+        search.disabled = false;
+      };
+    }
+    state.feeds = feeds;
+  },
+  async users(el) {
+    const rows = await api("/api/users");
+    state.users = rows;
+    const creation = isInternal()
+      ? (state.user.role === "department_admin" ? "可管理本部门员工及本部门资料的授权。" : "创建员工或部门管理员后，请在资料管理中勾选文件并设置权限。")
+      : "自助注册后即可编制报告和浏览公开资料。付费确认后开通导出与问答，也可按授权调整期限。";
+    el.innerHTML = `<p class="scope-note">${esc(creation)}</p><div class="toolbar">${action("new-user", isInternal() ? "创建内部账号" : "创建订阅账号", "", "primary")}<p class="hint">禁用会暂停账号访问。${isInternal() ? "员工离职请选择「离职回收」，同时撤销登录凭据和文件授权。" : "恢复账号后需重新登录。"}</p></div>${table(
+      ["名称 / 登录名", "角色 / 部门", "有效期", "状态", "操作"],
+      rows.map(
+        (r) =>
+          `<tr><td>${esc(r.name)}<small>${esc(r.username || "未设置密码登录")}</small></td><td>${esc(names[r.role])}<small>${esc(r.department)}</small></td><td>${r.expires < 0 ? "—" : esc(date(r.expires))}</td><td>${r.disabled ? "已禁用" : r.expires < 0 ? "免费版" : r.expires && r.expires * 1000 <= Date.now() ? "已到期" : "正常"}</td><td><div class="actions">${isInternal() && r.role !== "superadmin" && r.id !== state.user.id ? action("offboard", "离职回收", r.id, "danger") : ""}${r.id !== state.user.id ? action("toggle-user", r.disabled ? "恢复" : "禁用", r.id, r.disabled ? "" : "danger") : ""}${action("reset-password", "设置登录", r.id)}${action("expire-user", "调整期限", r.id)}${state.user.role === "superadmin" ? action("role", "角色", r.id) : ""}</div></td></tr>`,
+      ),
+    )}`;
+  },
+  async audit(el) {
+    const rows = await api("/api/audit");
+    el.innerHTML = `<div class="toolbar">${action("export-audit", "导出全部审计 CSV", "", "primary") + action("verify-audit", "校验日志完整性")}<p class="hint">页面显示最近10000条。导出包含当前账号域内的全部历史记录。</p></div>${table(
+      ["时间", "账号", "操作", "对象", "结果", "IP / 浏览器"],
+      rows.map(
+        (r) =>
+          `<tr><td>${esc(date(r.at))}</td><td>${esc(r.account || r.actor)}<small>${esc(r.actor)}</small></td><td>${esc(r.action)}</td><td class="filename">${esc(r.target)}</td><td>${esc(r.outcome)}</td><td>${esc(r.ip)}<small>${esc(r.device)}</small></td></tr>`,
+      ),
+    )}`;
+  },
+  async billing(el) {
+    const [plans, orders, sub] = await Promise.all([
+      api("/api/plans"),
+      api("/api/orders"),
+      api("/api/subscription"),
+    ]);
+    state.plans = plans;
+    const admin = state.user.role === "superadmin";
+    const member = Boolean(state.user.parent_id);
+    const name = plans.find((p) => p.id === sub?.plan_id)?.name || sub?.plan_id;
+    const price = (cents) => cents > 0 ? `¥${(cents / 100).toFixed(2)}` : "未定价";
+    const summary = state.status.free_tier
+      ? (sub ? "订阅已到期。" : "") + "当前为免费版，可编写和预览报告、检索公开资料。开通后可导出成果、下载授权原件和使用 AI 知识问答。"
+      : sub
+      ? `${member ? "企业主账号套餐" : "订阅套餐"}：${esc(name)}，到期：${esc(date(sub.expires))}`
+      : admin ? "在此管理上架套餐和客户订单。" : "管理员授权期限：" + esc(date(state.user.expires));
+    const refresh = state.status.billing_only || state.status.free_tier ? action("refresh-subscription", "刷新开通状态") : "";
+    el.innerHTML = `<section class="panel"><h2>订阅状态</h2><p>${summary}</p><p class="hint">${state.status.payments_configured ? "价格以创建订单时的套餐快照为准，付款确认后开通。" : "当前为测试模式，创建订单不会扣款。需要试用请联系管理员开通。"}${member ? " 购买和续费由企业主账号办理。" : ""}</p>${refresh}</section><div class="toolbar">${admin ? action("new-plan", "新增套餐", "", "primary") : ""}</div>${!admin && !plans.length ? empty("暂无上架套餐", "请联系管理员了解开通方式。") : table(
+      ["套餐", "月付 / 年付", "权限额度", "操作"],
+      plans.map((p) => {
+        const buying = admin ? action("edit-plan", "编辑", p.id) : member ? "" :
+          (p.price_cents > 0 ? action("buy-month", sub ? "按月续订" : "按月购买", p.id) : "") +
+          (p.annual_price_cents > 0 ? action("buy-year", sub ? "按年续订" : "按年购买", p.id) : "");
+        return `<tr><td>${esc(p.name)}${admin ? `<small>${p.active ? "已上架" : "已下架"}</small>` : ""}</td><td>${price(p.price_cents)} / ${price(p.annual_price_cents)}</td><td>每日问答 ${esc(p.entitlements.daily_questions ?? 0)} 次 / 下载 ${esc(p.entitlements.daily_downloads ?? 0)} 次<small>席位 ${esc(p.entitlements.seats ?? 1)}</small></td><td><div class="actions">${buying}</div></td></tr>`;
+      }),
+    )}<section class="panel"><h2>订单记录</h2>${table(
+      ["订单", "金额", "状态", "创建时间", "支付时间", "操作"],
+      orders.map(
+        (o) =>
+          `<tr><td>${esc(o.id)}${admin ? `<small>账号 ${esc(o.user_id)}</small>` : ""}</td><td>¥${(o.amount_cents / 100).toFixed(2)}</td><td>${status(o.payment_deadline_passed ? "expired" : o.status)}</td><td>${esc(date(o.created))}</td><td>${o.paid_at ? esc(date(o.paid_at)) : "—"}</td><td>${state.status.payments_configured && o.status === "pending" && !o.payment_deadline_passed && o.user_id === state.user.id ? action("checkout", "前往支付", o.id) : ""}</td></tr>`,
+      ),
+    )}</section>`;
+  },
+  async messages(el) {
+    const [notices, messages] = await Promise.all([
+      api("/api/notices"),
+      api("/api/messages"),
+    ]);
+    state.messages = messages;
+    el.innerHTML = `<div class="toolbar">${action("message", "提交留言", "", "primary")}${state.user.role === "superadmin" ? action("notice", "发布公告") : ""}</div><section class="panel"><h2>系统公告</h2>${notices.length ? notices.map((n) => `<article class="notice-item"><h3>${esc(n.title)}</h3><small>${esc(date(n.created))}</small><p>${esc(n.content)}</p></article>`).join("") : empty("暂无公告", "管理员发布的公告会出现在这里。")}</section><section class="panel"><h2>留言与反馈</h2>${messages.length ? messages.map((m) => `<article class="notice-item"><p>${esc(m.content)}</p><small>${esc(date(m.created))}</small>${m.reply ? `<p>管理员回复：${esc(m.reply)}</p>` : ""}${state.user.role === "superadmin" ? action("reply-message", "回复", m.id) : ""}</article>`).join("") : empty("暂无留言", "可提交使用问题，管理员将在此回复。")}</section>`;
+  },
+  async settings(el) {
+    const keys = await api("/api/api-keys");
+    el.innerHTML = `${state.user.role === "superadmin" ? `<section class="panel"><h2>独立内网模型</h2><p>仅允许本机或固定内网 IP，不继承报告 Demo 的云模型配置。</p><div class="form-actions">${action("local-model", "配置本地或公司模型")}</div></section>` : ""}<section class="panel"><h2>登录与 API</h2><p>登录凭据只保存在当前页面内存，刷新后需重新登录。API 密钥只在创建时显示一次。</p><div class="form-actions">${action("self-password", "设置登录名和密码")}${action("new-key", "创建 API 密钥")}</div></section>${table(
+      ["用途", "范围", "到期时间", "状态", "操作"],
+      keys.map(
+        (k) =>
+          `<tr><td>${esc(k.label)}</td><td>${esc(k.scopes)}</td><td>${esc(date(k.expires))}</td><td>${k.disabled ? "已撤销" : "有效"}</td><td>${k.disabled ? "" : action("revoke-key", "撤销", k.id)}</td></tr>`,
+      ),
+    )}${state.status.realm === "commercial" ? `<section class="panel"><h2>企业多账号</h2><div class="form-actions">${action("new-org", "创建企业空间")}${action("member", "添加成员")}</div><div id="organizations"></div></section>` : ""}`;
+    if ($("#organizations")) {
+      state.organizations = await api("/api/organizations");
+      $("#organizations").innerHTML = state.organizations
+        .map((o) => `<p>${esc(o.name)} · ${o.seats} 个成员席位</p>`)
+        .join("");
+    }
+  },
+};
+function selected() {
+  const ids = [...state.selected];
+  if (!ids.length) throw Error("请先勾选需要操作的资料");
+  return ids;
+}
+async function upload(existing) {
+  const batch = Array.isArray(existing),
+    single = existing && !batch ? existing : null;
+  const old = single ? await api("/api/metadata?id=" + single.id) : {};
+  form(
+    batch ? "批量更新所选文件" : single ? "上传新修订" : "上传资料",
+    label(
+      "选择文件",
+      `<input name="files" type="file" ${single ? "" : "multiple"} required>`,
+      true,
+    ) +
+      (!batch && isInternal() ? '<p class="hint full">内部视频请单独选择一个文件，支持 MP4、MOV、MKV、AVI、WebM、M4V，最大 512 MB、最长 2 小时。其他资料每批不超过 200 MB。</p>' : "") +
+      (batch
+        ? '<p class="hint full">选择与所选资料同名的新版文件；重名资料请单独更新。每批最多10份、合计200MB。</p>'
+        : label(
+            "部门",
+            input(
+              "department",
+              "text",
+              single?.department || state.user.department || "",
+            ),
+          ) +
+          label(
+            "资料类别",
+            select(
+              "classification",
+              state.status.realm === "commercial"
+                ? [["public_regulation", "公开法规标准"]]
+                : [
+                    ["internal", "公司内部资料"],
+                    ["public_regulation", "公开法规标准"],
+                  ],
+              single?.classification,
+            ),
+          ) +
+          label(
+            "公开法规的官方来源",
+            input(
+              "source_url",
+              "url",
+              old.source_url || "",
+              'placeholder="https://www.mem.gov.cn/..."',
+            ),
+            true,
+          )),
+    async (f) => {
+      const files = f.getAll("files");
+      if (files.some(file => /\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(file.name))) {
+        if (batch || files.length !== 1) throw Error("请一次选择一份视频，更新视频请点该资料的「更新」。");
+        if (!isInternal() || (single?.classification || f.get("classification")) !== "internal")
+          throw Error("视频请上传到公司内部资料。");
+        const file = files[0];
+        if (!file.size || file.size > 512_000_000) throw Error("单个视频须大于 0 且不超过 512 MB");
+        const params = new URLSearchParams({ name: file.name, department: single?.department ?? f.get("department") });
+        if (single) params.set("id", single.id);
+        const button = $("#detail-form button.primary");
+        button.textContent = `正在上传 ${(file.size / 1e6).toFixed(1)} MB…`;
+        try {
+          await api("/api/upload-video?" + params, file);
+        } finally {
+          button.textContent = "提交本地解析任务";
+        }
+        state.page = "jobs";
+        location.hash = "jobs";
+        return;
+      }
+      if (
+        !files.length ||
+        files.length > 10 ||
+        files.reduce((sum, file) => sum + file.size, 0) > 200_000_000
+      )
+        throw Error("每批选择1—10份，合计不超过200MB");
+      const mapped = files.map((file) => {
+        if (!batch) return { file, document: single };
+        const matches = existing.filter((d) => d.name === file.name);
+        if (matches.length !== 1)
+          throw Error(file.name + "未能唯一对应到所选资料，请单独更新");
+        return { file, document: matches[0] };
+      });
+      const payloads = [];
+      for (const { file, document } of mapped) {
+        const content = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1]);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        payloads.push({
+          name: file.name,
+          content_base64: content,
+          id: document?.id,
+          department: document?.department ?? f.get("department"),
+          classification: document?.classification ?? f.get("classification"),
+          metadata: {
+            source_url: f.get("source_url") || old.source_url || "",
+          },
+        });
+      }
+      if (batch) await api("/api/bulk-update", { files: payloads });
+      else for (const payload of payloads) await api("/api/upload", payload);
+      state.page = "jobs";
+      location.hash = "jobs";
+    },
+    "提交本地解析任务",
+  );
+}
+let previewRequest, permissionCheck, watermarkClock;
+function releasePreview() {
+  clearTimeout(permissionCheck);
+  clearInterval(watermarkClock);
+  previewRequest?.abort();
+  previewRequest = null;
+  state.preview = null;
+  $("#detail").classList.remove("preview-masked");
+  if (state.blob) URL.revokeObjectURL(state.blob);
+  state.blob = null;
+}
+$("#detail").addEventListener("close", () => {
+  if ($("#detail").open || !previewRequest) return;
+  releasePreview();
+  $("#detail-content").replaceChildren();
+});
+
+function renderClause(c) {
+  const line = item => `<p class="rule-line"><small>${esc(item.locator)}</small>${esc(item.text).replace(/禁止|严禁|不得|不准|不应|必须|应当|须按|要求|应(?=设置|建立|符合|采取|进行|配备|满足|按照|及时|有|对|由|保持|制订|制定|在|确保|保存|具备|提供|采用|检查|安装|明确|防止|使用|根据|定期)/g, word => `<mark class="${/禁止|严禁|不得|不准|不应/.test(word)?"ban":word==="必须"?"must":"require"}">${word}</mark>`)}</p>`;
+  return line(c) + (c.items?.length ? `<details class="guide-items"><summary>展开原文分项（${c.items.length}）</summary>${c.items.map(line).join("")}</details>` : "");
+}
+
+function guideContent(g) {
+  const summary = `<div class="guide-title"><strong>法规解读</strong>${status(g.status)}</div>
+    <p>${esc(g.industry.join(" · ") || "行业待核对")}</p>
+    <p class="hint">约束条款 ${g.counts.mandatory_clauses} · 风险提示 ${g.counts.risk_prompts} · 预案匹配 ${g.counts.emergency_matches}</p>`;
+  if (!g.text_access) return summary + '<p class="hint">当前仅可预览，请在左侧原页核对条文。</p>';
+  const clauses = (g.mandatory_clauses || []).map(renderClause).join("");
+  const scope = g.applicability || (g.scope_clauses || []).map(c => c.text + " · " + c.locator).join("\n");
+  const source = /^https:\/\//.test(g.source_url || "") ? `<a href="${esc(g.source_url)}" target="_blank" rel="noopener noreferrer">官方来源</a>` : "";
+  const scenes = (g.scenarios || []).map(c=>`<span class="scene-tag" title="${esc(c.locator)}">${esc(c.name)}</span>`).join("");
+  return summary + `<h3>适用场景</h3>${scenes || "<p>未定位到具体场景，请结合适用范围核对。</p>"}<h3>适用范围</h3><p>${esc(scope || "未识别到明确范围，请核对原页。")}</p>
+    <p class="hint">${esc(g.validity_evidence || "")}
+    ${g.effective_date ? "实施 " + esc(g.effective_date) : ""}
+    ${g.effective_to ? " 截止 " + esc(g.effective_to) : ""}</p>
+    <p>${source} ${g.status_snapshot_id ? action("snapshot","废止依据",g.status_snapshot_id) : ""} ${g.snapshot_id ? action("snapshot", "查看快照", g.snapshot_id) : ""}</p>
+    ${g.fetched_at ? `<small>抓取于 ${esc(date(g.fetched_at))}</small>` : ""}
+    <details open><summary>合规要求摘选</summary>${(g.compliance_checks||[]).map(renderClause).join("") || "未识别到明确要求。"}</details>
+    <details><summary>禁止、必须及要求条款</summary>${clauses || "<p>未识别到明确条款。</p>"}</details>
+    <details open><summary>风险核对</summary>${(g.risk_prompts || []).map(c => `<p>${esc(c.text)}<small>${esc(c.locator)}</small></p>`).join("") || "待人工核对"}</details>
+    <details open><summary>应急预案匹配</summary>${(g.emergency_matches || []).map(c => `<p>${esc(c.topic)}<small>依据 · ${esc(c.basis)} · ${esc(c.locator)}</small>
+      ${c.documents?.length ? c.documents.map(d=>action("preview",d.name+" · v"+d.revision,d.id)).join("") : "<small>建议类型，未找到有权预览的同主题预案。</small>"}</p>`).join("") || "未识别到明确的应急场景。"}</details>
+    <p class="hint">按文本规则提取，适用性和完整性请对照原件核验。</p>`;
+}
+
+function monitorPreview(request, preview, headers) {
+  const stamp = $(".moving-stamp span");
+  const identity = (state.user.username || state.user.name).slice(0, 16) + " · " + state.user.id.slice(0, 8);
+  const offset = (Date.parse(headers.get("date")) || Date.now()) - Date.now();
+  const tick = () => {
+    stamp.textContent = identity + "  " + new Date(Date.now() + offset).toLocaleString("zh-CN", {timeZone: "Asia/Shanghai", hour12: false});
+  };
+  clearInterval(watermarkClock);
+  tick();
+  watermarkClock = setInterval(tick, 1000);
+  clearTimeout(permissionCheck);
+  const verify = async () => {
+    if (request.signal.aborted || !previewOpen()) return;
+    try {
+      const current = await api("/api/preview-status?id=" + encodeURIComponent(preview.did), undefined, false, request.signal);
+      if (current.revision !== preview.revision || (preview.textAccess && !current.text_access))
+        throw Error("权限或资料版本已变更，请刷新后重新打开。");
+      if (!request.signal.aborted) permissionCheck = setTimeout(verify, 15000);
+    } catch (e) {
+      if (!request.signal.aborted) modal("预览已关闭", empty("请重新核对权限", e.message));
+    }
+  };
+  permissionCheck = setTimeout(verify, 15000);
+}
+
+async function showPreview(did, page = 1, play = 0) {
+  const doc = projectVideos.get(did) || state.docs.find((d) => d.id === did);
+  const video = videoName(doc?.name);
+  const previous = state.preview;
+  const changing = $("#detail").open && previous?.did === did && $(".preview-wrap");
+  const zoomed = changing?.classList?.contains("zoomed");
+  if (!changing) {
+    releasePreview();
+    modal(doc?.name || "文档预览",
+      `<div class="preview-stage"><div class="preview-wrap protected"><div class="preview-sheet"></div></div>
+       <div class="moving-stamp" aria-hidden="true"><span></span></div></div>
+       ${video && doc?.permission === "download" ? '<section class="regulation-guide video-guide protected" aria-label="视频解析明细">正在加载视频解析明细…</section>' : ""}
+       ${!video && doc?.classification === "public_regulation" ? '<section class="regulation-guide protected" aria-label="法规解读">正在读取法规解读…</section>' : ""}
+       <div class="page-controls"></div>`);
+  }
+  previewRequest?.abort();
+  const request = new AbortController();
+  previewRequest = request;
+  const wrap = $(".preview-wrap");
+  const controls = $(".page-controls");
+  wrap.querySelector(".preview-progress")?.remove();
+  const progress = document.createElement("span");
+  progress.className = "preview-progress";
+  progress.setAttribute("role", "status");
+  progress.textContent = play ? `正在准备 ${play} 秒视频片段…` : "正在打开…";
+  wrap.append(progress);
+  wrap.setAttribute("aria-busy", "true");
+  const buttons = [...controls.querySelectorAll("button:enabled")];
+  buttons.forEach(b => b.disabled = true);
+  const id = encodeURIComponent(did);
+  if (changing) monitorPreview(request, previous, new Headers());
+  const path = play ? `/api/video?id=${id}&offset=${page - 1}&seconds=${play}` : `/api/page?id=${id}&page=${page}`;
+  let nextUrl;
+  try {
+    const result = await api(path, undefined, true, request.signal);
+    if (request.signal.aborted || !$("#detail").open) return;
+    nextUrl = URL.createObjectURL(result.blob);
+    const media = document.createElement(play ? "video" : "img");
+    media.className = "preview-image";
+    media.src = nextUrl;
+    if (play) {
+      media.controls = true;
+      media.setAttribute("controlslist", "nodownload noremoteplayback");
+      media.disablePictureInPicture = true;
+    } else {
+      media.alt = `${doc?.name || "文档"} · 第 ${page} 页`;
+      media.draggable = false;
+      await media.decode();
+    }
+    if (request.signal.aborted || !$("#detail").open) return;
+    const count = play ? previous.count : Number(result.headers.get("X-Page-Count") || 1);
+    state.preview = {did, page, count, play, revision: Number(result.headers.get("X-Document-Revision") || doc?.current_revision)};
+    monitorPreview(request, state.preview, result.headers);
+    const timeline = $(".video-guide");
+    if (timeline) {
+      const current = state.preview;
+      current.textAccess = true;
+      if (!changing || previous.revision !== current.revision || !timeline.querySelector(".video-rows")) {
+        timeline.textContent = "正在加载视频解析明细…";
+        api(`/api/preview?id=${id}&revision=${current.revision}`, undefined, false, request.signal).then(data => {
+          if (request.signal.aborted) return;
+          if (data.revision && data.revision !== current.revision) throw Error("版本已变更，请重新打开。");
+          renderVideoGuide(timeline, did, data);
+        }).catch(e => { if (!request.signal.aborted) timeline.textContent = e.message; });
+      } else if (timeline.querySelector("input")?.value) timeline.refreshFrame?.();
+    }
+    const guide = $(".regulation-guide:not(.video-guide)");
+    if (guide) {
+      const current = state.preview;
+      if (changing && previous.revision !== current.revision) guide.textContent = "正在读取法规解读…";
+      if (!changing || previous.revision !== current.revision || !guide.querySelector(".guide-title")) {
+        api("/api/reading-guide?id=" + id, undefined, false, request.signal).then(g => {
+          if (request.signal.aborted) return;
+          if (g.revision !== current.revision) throw Error("版本已变更，请重新打开。");
+          current.textAccess = g.text_access;
+          guide.innerHTML = guideContent(g);
+        }).catch(e => { if (!request.signal.aborted) guide.textContent = e.message; });
+      } else current.textAccess = previous.textAccess;
+    }
+    wrap.replaceChildren(media);
+    wrap.classList.toggle("zoomed", !!zoomed && !play);
+    wrap.scrollTo(0, 0);
+    wrap.oncontextmenu = (e) => e.preventDefault();
+    if (state.blob) URL.revokeObjectURL(state.blob);
+    state.blob = nextUrl;
+    nextUrl = null;
+    if (play) {
+      controls.innerHTML = action("back-to-frame", "返回画面", did) +
+        `<span>从第 ${page-1} 秒起，最多 ${play} 秒</span>` +
+        (play === 15 && page + 15 <= count ? action("play-long", "播放长片段（最多 120 秒）", did) : "");
+      media.play().catch(() => {});  // Some browsers require a second gesture for sound.
+    } else {
+      controls.innerHTML = `${action("prev-page", "上一页")}<span aria-live="polite">${video ? "时间 " + (page - 1) + " 秒" : page + " / " + count + " 页"}</span>${action("next-page", "下一页")}${action("zoom-preview", "放大 / 还原")}${video ? action("play-video", "从这里播放", did) : ""}`;
+      controls.querySelector('[data-action="prev-page"]').disabled = page <= 1;
+      controls.querySelector('[data-action="next-page"]').disabled = page >= count;
+    }
+  } catch (e) {
+    if (request.signal.aborted) return;
+    if (changing) {
+      if ([401, 402, 403].includes(e.status)) {
+        modal("预览已关闭", empty("请重新核对权限", e.message));
+        return;
+      }
+      monitorPreview(request, previous, new Headers());
+      buttons.forEach(b => b.disabled = false);
+      progress.textContent = e.message;
+      progress.classList.add("preview-error");
+    } else {
+      $("#detail-content").innerHTML = empty("预览未完成", e.message) + action("preview", "重试", did);
+    }
+  } finally {
+    if (nextUrl) URL.revokeObjectURL(nextUrl);
+    if (request === previewRequest) wrap.removeAttribute("aria-busy");
+  }
+}
+async function download(path, name) {
+  const { blob } = await api(path, undefined, true);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function progressText(text) {
+  try {
+    const r = JSON.parse(text);
+    if (r.video) {
+      const v = r.video;
+      const subs = v.subtitle_tracks ? `独立字幕 ${v.subtitles} 段` : "无独立字幕轨";
+      const speech = v.has_audio ? `语音转写 ${v.speech} 段` : "无音轨";
+      return `${r.name} · 抽帧 ${v.frames} 张 · 画面文字 ${v.ocr} 帧 · ${subs} · ${speech} · ${r.note || "请到资料列表审核启用"}`;
+    }
+    if (r.revision) return "已入库 · 修订 v" + r.revision + " · 待审核";
+    if (r.result_available) return "结果已保存，可查看";
+    if (r.catalog_entries) return "已保存 " + r.catalog_entries + " 条标准线索，标记废止 " + (r.updated?.length||0) + " 份，详情见法规更新的结果与快照";
+    if (Array.isArray(r.new))
+      return (
+        "新增 " +
+        r.new.length +
+        " 份，修订 " +
+        r.updated.length +
+        " 份" +
+        (r.review_required ? "，请审核后使用" : "") + (r.failures?.length ? "，未完成 " + r.failures.length + " 项 · " + r.failures[0] : "")
+      );
+    return text;
+  } catch {
+    return text;
+  }
+}
+async function waitAnswer(id) {
+  state.activeTask = id;
+  if ($("#answer"))
+    $("#answer").innerHTML =
+      `<div class="panel"><p id="answer-progress">等待内网模型处理…</p><div class="form-actions">${action("stop-answer", "停止本次回答", id)}</div></div>`;
+  try {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      const rows = await api("/api/jobs");
+      const row = rows.find((r) => r.id === id);
+      if (!row) throw Error("任务记录不可用，请在任务中心中查看");
+      if ($("#answer-progress"))
+        $("#answer-progress").textContent = progressText(row.progress);
+      if (row.state === "completed")
+        return (await api("/api/job-result?id=" + id)).documents[0];
+      if (["failed", "cancelled", "interrupted"].includes(row.state))
+        throw Error(row.progress);
+    }
+  } finally {
+    state.activeTask = null;
+  }
+}
+
+const actions = {
+  "upgrade-frames": async id => {
+    if(!confirm("将增量更新该项目的旧视频，保存新增画面文字并同步检索索引。保留已有语音转写，不调用写作模型。完成后请从任务中心重新打开视频。")) return;
+    await api("/api/projects/"+id+"/analyze", {upgrade_video:true});
+    $("#detail").close();
+    state.jobScope=id;
+    if (state.page==="jobs") await render();
+    else location.hash="jobs";
+    message("已开始补识别。可在任务中心查看进度或停止。");
+  },
+  "open-project": id => window.parent.postMessage({type:"anshe-project",id},location.origin),
+  "stop-project-qa": id => api("/api/projects/"+id+"/cancel",{}),
+  "stop-project": async id => {await api("/api/projects/"+id+"/cancel",{});await render();},
+  "match-preview": value => {
+    const [did, page] = value.split(":");
+    return showPreview(did, Number(page));
+  },
+  updates: async () => {
+    const rows = await api("/api/updates");
+    modal("法规与标准更新日志", `<p class="hint">最近 100 条变化。点击快照查看当次抓取结果，点击对比核查当次修订。未变化的检查记录在各订阅源的快照中。</p>` +
+      table(["抓取时间", "来源 / 文件", "本次变化", "操作"], rows.map(r =>
+        `<tr><td>${esc(date(r.at))}</td><td class="filename">${esc(r.name || r.feed)}<small>${esc(r.feed)}</small></td>
+         <td>${r.revision ? "v" + r.revision + " " + status(r.validity) : r.document_id ? "历史记录" : "标准目录"}</td>
+         <td><div class="actions">${action("snapshot", "快照", r.id)}${r.revision > 1 ? action("update-diff", "对比", r.document_id + ":" + r.revision) : ""}</div></td></tr>`)));
+  },
+  "update-diff": value => {
+    const [id, revision] = value.split(":");
+    state.history = {id};
+    return actions.compare(revision);
+  },
+  "stop-answer": async (id) => {
+    await api("/api/cancel-job", { id });
+    message("已请求停止模型调用");
+  },
+  "local-model": async () => {
+    const m = await api("/api/model");
+    form(
+      "独立内网模型",
+      label(
+        "兼容 OpenAI 的内网地址",
+        input("url", "url", m.url || "http://127.0.0.1:11434/v1", "required"),
+        true,
+      ) +
+        label(
+          "已安装的模型名称",
+          input("model", "text", m.model || "qwen3.5:4b", "required"),
+          true,
+        ),
+      async (f) => {
+        await api("/api/model", Object.fromEntries(f));
+        state.status = await api("/api/status");
+      },
+    );
+  },
+  close: () => $("#detail").close(),
+  upload: () => upload(),
+  update: (id) => upload(state.docs.find((d) => d.id === id)),
+  preview: (id) => showPreview(id),
+  "video-detail": async value => {
+    const [id, revision] = value.split(":");
+    if (revision) state.docs = await api("/api/documents");
+    const doc = state.docs.find(d => d.id === id);
+    if (doc?.permission !== "download") throw Error("当前无权读取解析原文");
+    if (revision && Number(revision) !== Number(doc.current_revision)) throw Error("此任务对应旧版，请在资料列表查看当前版本。");
+    return showPreview(id);
+  },
+  "prev-page": () => {
+    const p = state.preview;
+    if (p?.page > 1) return showPreview(p.did, p.page - 1);
+  },
+  "next-page": () => {
+    const p = state.preview;
+    if (p?.page < p.count) return showPreview(p.did, p.page + 1);
+  },
+  "zoom-preview": () => $(".preview-wrap")?.classList.toggle("zoomed"),
+  "play-video": (id) => showPreview(id, state.preview.page, 15),
+  "play-long": (id) => showPreview(id, state.preview.page, 120),
+  "back-to-frame": (id) => showPreview(id, state.preview.page),
+  download: (id) =>
+    download(
+      "/api/download?id=" + id,
+      state.docs.find((d) => d.id === id)?.name || "原文件",
+    ),
+  category: () =>
+    form(
+      "新增分类",
+      label("分类名称", input("name", "text", "", "required")) +
+        label(
+          "上级分类",
+          select("parent_id", [
+            ["", "根目录"],
+            ...state.categories.map((c) => [
+              c.id,
+              categoryLabel(c, state.categories),
+            ]),
+          ]),
+        ),
+      (f) => api("/api/categories", Object.fromEntries(f)),
+    ),
+  "batch-category": () => {
+    const ids = selected();
+    form(
+      "移动所选资料",
+      label(
+        "目标分类",
+        select("category_id", [
+          ["", "未分类"],
+          ...state.categories.map((c) => [
+            c.id,
+            categoryLabel(c, state.categories),
+          ]),
+        ]),
+        true,
+      ),
+      (f) =>
+        api("/api/batch-documents", {
+          ids,
+          action: "category",
+          category_id: f.get("category_id"),
+        }),
+    );
+  },
+  approve: () => batch("approve"),
+  retire: () => batch("retire"),
+  delete: () => batch("delete"),
+  grant: async () => {
+    const ids = selected();
+    const users = (await api("/api/users")).filter(u => !u.disabled && ["employee", "customer"].includes(u.role));
+    if (!users.length) throw Error("请先在账号与权限中创建可授权账号");
+    const grants = ids.length === 1 ? await api("/api/grants?id=" + ids[0]) : null;
+    const labels = {deny: "禁止访问", preview: "仅预览", download: "可预览、下载", qa: "仅 AI 问答"};
+    const settings = users.map(u => {
+      const current = grants && (labels[grants[u.id]] || (isInternal() ? labels.deny : "按订阅权限"));
+      return `<label><input type="checkbox" name="users" value="${esc(u.id)}">
+        <span>${esc(u.name)}${u.username ? " · " + esc(u.username) : ""}
+        <small>${esc(u.department || "未指定部门")}${current ? " · " + current : ""}</small></span></label>`;
+    });
+    form(
+      "设置文件权限",
+      `<p class="full hint">${grants ? esc(state.docs.find(d => d.id === ids[0])?.name) + " · 下方显示当前权限" : "将统一修改所选 " + ids.length + " 份资料的权限"}。只修改勾选的账号。</p>
+       <div class="full checklist permission-list">${settings.join("")}</div>` +
+        label("新权限", select("mode", [
+          ["", "请选择权限"],
+          ["preview", "仅预览 · 禁止复制和下载原件"],
+          ["download", "可预览和下载原件"],
+          ["deny", "禁止访问 · 同时停用问答"],
+          ["qa", "仅 AI 问答 · 不显示原文"],
+        ]), true),
+      (f) => {
+        const user_ids = f.getAll("users"), mode = f.get("mode");
+        if (!user_ids.length || !mode) throw Error("请勾选账号并选择新权限");
+        return api("/api/batch-grants", {ids, user_ids, mode});
+      },
+      "保存权限",
+    );
+  },
+  trash: async () => {
+    const docs = await api("/api/trash");
+    modal(
+      "回收站",
+      table(
+        ["文件", "操作"],
+        docs.map(
+          (d) =>
+            `<tr><td>${esc(d.name)}</td><td>${action("restore", "恢复为待审核", d.id)}</td></tr>`,
+        ),
+      ),
+    );
+  },
+  restore: async (id) => {
+    await api("/api/batch-documents", { ids: [id], action: "restore" });
+    $("#detail").close();
+    await render();
+    message("已恢复，重新审核后可检索");
+  },
+  history: async (id) => {
+    const rows = await api("/api/history?id=" + id);
+    state.history = { id, rows };
+    const choices = rows.map(r => [r.revision, "v" + r.revision]);
+    const pick = rows.length > 1 ? `<div class="toolbar">
+      <label>旧版${select("compare-before",choices,rows[1].revision)}</label>
+      <label>新版${select("compare-after",choices,rows[0].revision)}</label>
+      ${action("compare-pair","对比所选版本",id,"primary")}</div>` : "";
+    modal(
+      "版本历史",
+      pick + table(
+        ["版本", "保存时间", "内容摘要校验", "操作"],
+        rows.map(
+          (r) =>
+            `<tr><td>v${r.revision}${r.revision===rows[0].revision?" · 当前":""}</td><td>${esc(date(r.created))}</td><td>${esc(r.sha256.slice(0, 16))}…</td><td><div class="actions">${r.revision > 1 ? action("compare", "与上一版比较", r.revision) : ""}${r.revision!==rows[0].revision && ["superadmin", "department_admin"].includes(state.user.role) ? action("rollback", "恢复此版", r.revision) : ""}</div></td></tr>`,
+        ),
+      ),
+    );
+  },
+  "compare-pair": () => {
+    const before = Number($('[name="compare-before"]').value);
+    const after = Number($('[name="compare-after"]').value);
+    if (before >= after) throw Error("请选择早于新版的旧版本");
+    return actions.compare(after + ":" + before);
+  },
+  compare: async value => {
+    const [revision, before] = String(value).split(":").map(Number);
+    const h = state.history;
+    const side = (change, n) => change.spans ? change.spans.map(part =>
+      part[0]==="equal" ? esc(part[n]) : part[n] ? `<mark>${esc(part[n])}</mark>` : ""
+    ).join("") : esc(n===1 ? change.before : change.after);
+    const diff = await api(
+      `/api/compare?id=${h.id}&before=${before || revision - 1}&after=${revision}`,
+    );
+    modal(
+      "版本内容差异",
+      `${action("history","返回版本历史",h.id)}
+       ${!diff.changes.some(c=>c.kind!=="equal") ? "<p>可提取的正文无差异。图像、视频及排版变化请核对原件。</p>" : ""}
+       <div class="diff-row"><strong>旧版 v${diff.before}</strong><strong>新版 v${diff.after}</strong></div>
+       ${(diff.metadata_changes || []).map(c => `<div class="diff-row replace"><div>${esc(c.label)} · ${esc(names[c.before] || c.before || "未填写")}</div><div>${esc(c.label)} · ${esc(names[c.after] || c.after || "未填写")}</div></div>`).join("")}${diff.changes.map((c) => `<div class="diff-row ${esc(c.kind)}"><div>${side(c,1)}</div><div>${side(c,2)}</div></div>`).join("")}`,
+    );
+  },
+  rollback: async (revision) => {
+    if (!confirm("将此版本恢复为新修订？历史记录会保留，恢复后需重新审核。"))
+      return;
+    await api("/api/rollback", {
+      id: state.history.id,
+      revision: Number(revision),
+    });
+    $("#detail").close();
+    await render();
+    message("已恢复为新的待审核修订");
+  },
+  "edit-metadata": async (id) => {
+    const m = await api("/api/metadata?id=" + id);
+    form(
+      "维护法规信息",
+      label("编号与版本", input("version", "text", m.version || "")) +
+        label(
+          "实施日期",
+          input("effective_date", "date", m.effective_date || m.effective_from || ""),
+        ) +
+        label(
+          "有效截止日期（含当日）",
+          input("effective_to", "date", m.effective_to || ""),
+        ) +
+        label(
+          "有效状态",
+          select(
+            "validity_status",
+            [
+              ["unknown", "待核验"],
+              ["current", "已核验现行"],
+              ["upcoming", "尚未实施"],
+              ["repealed", "已废止"],
+              ["superseded", "已被替代"],
+              ["revised", "已修订"],
+            ],
+            m.validity_status || "unknown",
+          ),
+        ) +
+        label("官方来源", input("source_url", "url", m.source_url || "")) +
+        label(
+          "适用范围",
+          input("applicability", "text", m.applicability || ""),
+          true,
+        ) +
+        label(
+          "核验说明",
+          input("review_note", "text", m.review_note || ""),
+          true,
+        ),
+      (f) => api("/api/metadata", { id, metadata: Object.fromEntries(f) }),
+    );
+  },
+  "job-result": async (id) => {
+    const result = await api("/api/job-result?id=" + id);
+    modal(
+      "已完成的逐份资料编写",
+      result.documents
+        .map(
+          (d) =>
+            `<section class="panel answer"><h3>${esc(state.docs.find(doc=>doc.id===d.id)?.name || d.sources[0]?.source || "资料处理结果")}</h3>${(d.validity_warnings||[]).map(w=>`<p class="hint">${esc(w)}</p>`).join("")}${d.paragraphs.map((p) => `<p>${answerParagraph(p, d.sources)}</p>`).join("")}<ul>${d.missing.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><details><summary>参考来源</summary>${d.sources.map((s, index) => `<p>[${index + 1}] ${esc(citationLabel(s))}${videoJump(s)}</p>`).join("")}</details></section>`,
+        )
+        .join(""),
+    );
+  },
+  "batch-update": () =>
+    upload(state.docs.filter((d) => selected().includes(d.id))),
+  "export-files": async () => {
+    const { blob } = await api("/api/export-files", { ids: selected() }, true);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "所选资料原件.zip";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  interpretation: async (id) => {
+    if (state.docs.find(d=>d.id===id)?.classification==="public_regulation") {
+      const guide = await api("/api/reading-guide?id="+id);
+      const manage = ["superadmin","department_admin"].includes(state.user.role)
+        ? action("edit-metadata","维护版本与有效状态",id) : "";
+      return modal("结构化知识与来源", manage + `<div class="knowledge-reading">${guideContent(guide)}</div>`);
+    }
+    const m = await api("/api/metadata?id=" + id);
+    modal(
+      "结构化知识与来源",
+      `<p>有效状态：${esc(names[state.docs.find(d => d.id === id)?.validity_status || m.validity_status] || "待核验")}</p><p>行业检索标签：${esc((m.industry_tags || []).join("、") || "尚未加工")}</p>${m.source_url ? `<p><a href="${esc(/^https:\/\//.test(m.source_url) ? m.source_url : "#")}" target="_blank" rel="noopener noreferrer">查看官方来源</a></p>` : ""}${["superadmin", "department_admin"].includes(state.user.role) ? action("edit-metadata", "维护版本与有效状态", id) : ""}<h3>禁止、必须及要求条款</h3>${(m.mandatory_clauses || []).map(renderClause).join("") || '<p class="hint">上传的原始文件尚无此加工信息；官方订阅内容会自动提炼，需人工核对。</p>'}<h3>风险核对与合规提示</h3><p class="hint">标签由原文关键词提取，需核对实际适用范围；以下是核对事项，不代表已判定项目存在风险或不合规。</p>${(m.risk_prompts || []).map((c) => `<p>${esc(c.text)}<small>${esc(c.locator)}</small></p>`).join("") || "<p>尚无风险核对提示。</p>"}<h3>应急预案匹配提示</h3>${(m.emergency_matches || []).map((c) => `<p>${esc(c.topic)} · 触发词：${esc(c.basis)} · ${esc(c.status)}</p>`).join("")}`,
+    );
+  },
+  "cancel-job": async (id) => {
+    await api("/api/cancel-job", { id });
+    await render();
+    message("已请求停止；当前本地解析完成后丢弃未保存结果");
+  },
+  "new-user": () =>
+    form("创建账号", userFields(), async (f) => {
+      const v = Object.fromEntries(f);
+      v.expires = v.expires ? Date.parse(v.expires + "+08:00") / 1000 : 0;
+      const result = await api("/api/users", v);
+      message(
+        "账号已创建，请使用设置的登录名和密码登录。访问凭据仅创建时返回，请受控保管。",
+      );
+      return result;
+    }),
+  offboard: async (id) => {
+    const user = state.users.find(u => u.id === id);
+    if (!confirm(`确认回收 ${user.name}（${user.username || user.id}）的权限？\n账号将停用，原登录密码、凭据、会话、API 密钥及文件授权将失效。部门管理员将转为普通员工。保留项目和日志。\n若只需暂停使用，请取消并选择「禁用」。`)) return;
+    const counts = await api("/api/offboard", {id});
+    await render();
+    message(`账号已停用，回收文件权限 ${counts.grants} 项、登录会话 ${counts.sessions} 个、API 密钥 ${counts.keys} 个，停止资料库任务 ${counts.jobs} 项。`);
+  },
+  "toggle-user": async (id) => {
+    const u = state.users.find((u) => u.id === id);
+    if (!confirm(`${u.disabled ? "恢复" : "禁用"}账号 ${u.name}？`)) return;
+    await api("/api/account", { id, disabled: !u.disabled });
+    await render();
+  },
+  "reset-password": (id) => passwordForm(id),
+  "self-password": () => passwordForm(state.user.id),
+  role: (id) => {
+    const current = state.users.find(u => u.id === id);
+    const roles =
+      state.status.realm === "commercial"
+        ? [
+            ["customer", "客户"],
+            ["superadmin", "超级管理员"],
+          ]
+        : [
+            ["employee", "普通员工"],
+            ["department_admin", "部门管理员"],
+            ["superadmin", "超级管理员"],
+          ];
+    form(
+      "修改角色",
+      label("角色", select("role", roles, current.role)) +
+      label("部门", input("department", "text", current.department)) +
+      '<p class="full hint">更换角色或部门将清除该账号的文件授权，保存后需要重新授权。部门管理员必须指定部门。</p>',
+      (f) => api("/api/role", { id, ...Object.fromEntries(f) }),
+    );
+  },
+  "expire-user": (id) =>
+    form(
+      "调整账号有效期",
+      label(
+        "新的到期时间",
+        input("expires", "datetime-local", "", "required"),
+        true,
+      ),
+      (f) =>
+        api("/api/account", {
+          id,
+          expires: Date.parse(f.get("expires") + "+08:00") / 1000,
+        }),
+    ),
+  "new-key": () =>
+    form(
+      "创建API密钥",
+      label("用途", input("label", "text", "", "required")) +
+        label("到期时间", input("expires", "datetime-local", "", "required")) +
+        `<div class="checklist full">${["search", "ask", "preview", "download", "documents", ...(state.user.role === "superadmin" ? ["manage"] : [])].map((s) => `<label><input name="scopes" type="checkbox" value="${s}">${esc({ search: "原文检索", ask: "问答", preview: "原件预览", download: "下载", documents: "文件目录", manage: "管理接口" }[s])}</label>`).join("")}</div>`,
+      async (f) => {
+        const r = await api("/api/api-keys", {
+          label: f.get("label"),
+          expires: Date.parse(f.get("expires") + "+08:00") / 1000,
+          scopes: f.getAll("scopes"),
+        });
+        setTimeout(
+          () =>
+            modal(
+              "请保存一次性API凭据",
+              `<p class="secret-output">${esc(r.token)}</p><p class="hint">此凭据仅显示一次，不保存到浏览器。权限范围不能突破账号的文件授权。</p>`,
+            ),
+          0,
+        );
+      },
+    ),
+  "revoke-key": async (id) => {
+    await api("/api/revoke-key", { id });
+    await render();
+  },
+  "add-recommended-feed": async (id) => {
+    const feed = state.recommendations[Number(id)];
+    if (state.feeds.some(f=>f.url===feed.url)) return message("来源已添加，请在上方订阅列表查看。");
+    await api("/api/feeds", feed);
+    await render();
+    message("已添加，每日检查会自动发现更新；也可立即检查。");
+  },
+  "discover-regulation": async () => {
+    const picker = $("#regulation-topic");
+    const selection = picker.value;
+    const topic = state.regulationTopics[Number(selection)];
+    if (!topic) return;
+    const target = $("#regulation-candidates");
+    const loading = document.createElement("p");
+    loading.textContent = "正在查找政府来源…";
+    target.hidden = false;
+    target.replaceChildren(loading);
+    const stillSelected = () => loading.isConnected && picker.value === selection;
+    try {
+      const response = await fetch("/api/knowledge/discover?q=" + encodeURIComponent(topic.query));
+      const value = await response.json();
+      if (!stillSelected()) return;
+      if (!response.ok) throw Error(value.error);
+      state.regulationCandidates = value.results;
+      target.innerHTML = `<h3>官方候选 · ${value.results.length} 条</h3>
+        ${value.mode === "official_directory" ? '<p class="hint">结果来自政府发布目录。</p>' : ""}
+        ${value.results.length ? `<ul class="regulation-results">${value.results.map((item, index) =>
+          `<li><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.name)}</a>
+            ${action("subscribe-candidate", "加入并检查", index)}<span class="candidate-feedback" role="status"></span></li>`
+        ).join("")}</ul>` : '<p>未找到匹配的政府文件。可换一个主题，或查看下方官方来源。</p>'}`;
+    } catch (error) {
+      if (stillSelected()) target.textContent = "查找未完成：" + error.message;
+    }
+  },
+  "subscribe-candidate": async (id, button) => {
+    const candidate = state.regulationCandidates[Number(id)];
+    const feedback = button.closest("li").querySelector(".candidate-feedback");
+    try {
+      const existing = state.feeds.find((feed) => feed.url === candidate.url);
+      const saved = existing || await api("/api/feeds", candidate);
+      if (!existing) state.feeds.push({...candidate, id: saved.id});
+      await api("/api/check-feed", {id: saved.id});
+      const link = document.createElement("a");
+      link.href = "#jobs";
+      link.textContent = "查看任务中心";
+      feedback.replaceChildren(document.createTextNode("已提交检查 · "), link);
+      button.hidden = true;
+    } catch (error) {
+      feedback.textContent = "提交未完成：" + error.message;
+    }
+  },
+  "new-feed": () => feedForm(),
+  "edit-feed": (id) => feedForm(state.feeds.find((f) => f.id === id)),
+  "check-feed": async (id) => {
+    await api("/api/check-feed", { id });
+    state.page = "jobs";
+    location.hash = "jobs";
+    await render();
+    message("已提交检查，请在任务完成后查看法规更新的结果与快照");
+  },
+  snapshots: async (id) => {
+    const snapshots = await api("/api/snapshots?feed_id=" + id);
+    modal(
+      "法规检查结果与快照",
+      table(
+        ["抓取时间", "是否变化", "来源", "操作"],
+        snapshots.map(
+          (s) =>
+            `<tr><td>${esc(date(s.at))}</td><td>${s.changed ? "新增或发生变化" : "无变化"}</td><td><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">政府原页</a></td><td>${action("snapshot", "查看快照", s.id)}</td></tr>`,
+        ),
+      ),
+    );
+  },
+  snapshot: async (id) => {
+    const s = await api("/api/snapshot?id=" + id);
+    if (s.interpretation.kind === "standard_catalog") {
+      modal(
+        "标准目录更新线索",
+        `<p>${esc(date(s.at))} · SHA256 ${esc(s.sha256)}</p>
+        <p class="hint">此处保存官方目录或备案公告线索。需核对正式全文与使用授权后再入库。</p>
+        <p>新增或变动 ${s.catalog_added?.length || 0} 条 · 移出本页 ${s.catalog_removed?.length || 0} 条</p>
+        <ol class="regulation-results">${s.catalog_entries.map((item) =>
+          `<li>${s.catalog_added?.some(a=>a.url===item.url)?"<mark>新增或变动</mark> ":""}${esc(item.event)} ${esc(item.industry_tags?.join(" · "))}
+          <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.name)}</a></li>`).join("")}</ol>
+        <details><summary>已移出目录页的记录（仅表示列表变化）</summary>${(s.catalog_removed||[]).map(e=>`<p><del>${esc(e.name)}</del></p>`).join("")}</details>`,
+      );
+      return;
+    }
+    modal(
+      "抓取时的官方内容",
+      `<p>${esc(date(s.at))} · SHA256 ${esc(s.sha256)}</p><p>有效状态：${esc(s.interpretation.validity_status)}；${esc(s.interpretation.validity_evidence || "官方页面未明确标示，需人工核对")}</p><div class="source-text">${esc(s.text)}</div>`,
+    );
+  },
+  "new-plan": () => planForm(),
+  "edit-plan": (id) => planForm(state.plans.find((p) => p.id === id)),
+  "buy-month": (id) => buy(id, "monthly"),
+  "buy-year": (id) => buy(id, "yearly"),
+  "refresh-subscription": async () => {
+    if (state.status.billing_only) await connect();
+    else {
+      state.user = await api("/api/me");
+      state.status = await api("/api/status");
+      await views.billing($("#detail[open] #subscription-plans") || $("#content"));
+    }
+    if (state.status.billing_only || state.status.free_tier) message("尚未开通，请稍后再次刷新。");
+    else if (window.ANSHE_EMBEDDED)
+      window.parent.postMessage({type: "anshe-subscription-activated"}, location.origin);
+    else message("账号已开通，您可以使用已授权的资料。");
+  },
+  checkout: async (id) => {
+    const r = await api("/api/checkout", { id });
+    const url = new URL(r.url);
+    if (
+      !["openapi.alipay.com", "openapi.alipaydev.com"].includes(url.hostname) ||
+      url.protocol !== "https:"
+    )
+      throw Error("支付地址校验失败");
+    window.open(url.href, "_blank", "noopener");
+  },
+  notice: () =>
+    form(
+      "发布公告",
+      label("标题", input("title", "text", "", "required")) +
+        label(
+          "接收范围",
+          select("audience", [
+            ["all", "全部"],
+            ["employee", "员工"],
+            ["customer", "客户"],
+          ]),
+        ) +
+        label("内容", '<textarea name="content" required></textarea>', true),
+      (f) => api("/api/notices", Object.fromEntries(f)),
+    ),
+  message: () =>
+    form(
+      "提交留言",
+      label(
+        "问题或建议",
+        '<textarea name="content" required maxlength="5000"></textarea>',
+        true,
+      ),
+      (f) => api("/api/messages", Object.fromEntries(f)),
+    ),
+  "reply-message": (id) =>
+    form(
+      "回复留言",
+      label(
+        "回复",
+        '<textarea name="reply" required maxlength="5000"></textarea>',
+        true,
+      ),
+      (f) => api("/api/reply-message", { id, reply: f.get("reply") }),
+    ),
+  "new-org": () =>
+    form(
+      "创建企业空间",
+      label("企业名称", input("name", "text", "", "required")) +
+        label("成员席位", input("seats", "number", 1, 'min="1" max="1000"')),
+      (f) =>
+        api("/api/organizations", {
+          name: f.get("name"),
+          seats: Number(f.get("seats")),
+        }),
+    ),
+  member: () =>
+    form(
+      "增加企业成员",
+      label(
+        "企业空间",
+        select(
+          "oid",
+          state.organizations.map((o) => [o.id, o.name]),
+        ),
+      ) +
+        label("成员名称", input("name", "text", "", "required")) +
+        label("到期时间", input("expires", "datetime-local", "", "required")),
+      async (f) => {
+        const r = await api("/api/members", {
+          oid: f.get("oid"),
+          name: f.get("name"),
+          expires: Date.parse(f.get("expires") + "+08:00") / 1000,
+        });
+        setTimeout(
+          () =>
+            modal(
+              "新成员凭据",
+              `<p class="secret-output">${esc(r.token)}</p><p>成员首次连接后可在账号设置中建立登录名和密码。</p>`,
+            ),
+          0,
+        );
+      },
+    ),
+  "verify-audit": async () => {
+    const r = await api("/api/audit-verify");
+    message(
+      r.valid
+        ? "日志链校验通过，共 " + r.checked + " 条"
+        : "日志链异常，首个问题记录 " + r.first_invalid,
+      !r.valid,
+    );
+  },
+  "export-audit": async () => {
+    await download("/api/audit-export?format=csv&all=1", "全部审计记录.csv");
+    message("已导出当前账号域的全部审计记录");
+  },
+};
+async function batch(operation) {
+  const ids = selected();
+  if (
+    !confirm(
+      `将所选 ${ids.length} 份资料${{ approve: "审核启用", retire: "下架", delete: "移入回收站" }[operation]}？`,
+    )
+  )
+    return;
+  await api("/api/batch-documents", { ids, action: operation });
+  state.selected.clear();
+  await render();
+  message("批量操作已完成");
+}
+function userFields() {
+  const roles =
+    state.status.realm === "commercial"
+      ? [["customer", "客户"]]
+      : state.user.role === "superadmin"
+        ? [
+            ["employee", "普通员工"],
+            ["department_admin", "部门管理员"],
+            ["superadmin", "超级管理员"],
+          ]
+        : [["employee", "普通员工"]];
+  return (
+    label("姓名", input("name", "text", "", "required")) +
+    label("角色", select("role", roles)) +
+    label("部门", input("department", "text", state.user.department || "", state.user.role === "department_admin" ? "readonly" : "")) +
+    label(
+      "到期时间",
+      input(
+        "expires",
+        "datetime-local",
+        "",
+        state.status.realm === "commercial" ? "required" : "",
+      ),
+    ) +
+    label("登录名", input("username", "text", "", 'required minlength="2"')) +
+    label(
+      "密码（至少12位）",
+      input(
+        "password",
+        "password",
+        "",
+        'required minlength="12" autocomplete="new-password"',
+      ),
+    )
+  );
+}
+function passwordForm(id) {
+  form(
+    "设置登录",
+    label("登录名", input("username", "text", "", 'required minlength="2"')) +
+      label(
+        "新密码（至少12位）",
+        input(
+          "password",
+          "password",
+          "",
+          'required minlength="12" autocomplete="new-password"',
+        ),
+      ),
+    async (f) => {
+      await api("/api/password", { user_id: id, ...Object.fromEntries(f) });
+      if (id === state.user.id) {
+        if (window.ANSHE_EMBEDDED) {
+          window.parent.postMessage({type:'anshe-session-check'}, location.origin);
+          state.user = null;
+        }
+        state.token = "";
+        $("#app").hidden = true;
+        $("#login-view").hidden = false;
+        $("#login-error").textContent = "登录信息已更新，请使用新密码登录。";
+      }
+    },
+  );
+}
+function feedForm(feed) {
+  form(
+    "官方来源订阅",
+    label("名称", input("name", "text", feed?.name || "", "required")) +
+      label(
+        "内容类型",
+        select(
+          "kind",
+          [
+            ["document", "单份法规正文"],
+            ["listing", "法规发布目录"],
+            ["standard_catalog", "标准目录（只保留线索）"],
+          ],
+          feed?.kind,
+        ),
+      ) +
+      label(
+        "政府HTTPS地址",
+        input("url", "url", feed?.url || "", "required"),
+        true,
+      ) +
+      label(
+        "运行状态",
+        select(
+          "enabled",
+          [
+            ["1", "启用每日检查"],
+            ["0", "停用"],
+          ],
+          feed?.enabled === 0 ? "0" : "1",
+        ),
+      ),
+    (f) =>
+      api("/api/feeds", {
+        ...Object.fromEntries(f),
+        enabled: f.get("enabled") === "1",
+        feed_id: feed?.id,
+      }),
+  );
+}
+async function planForm(plan) {
+  const r = plan?.entitlements || {};
+  const categories = await api("/api/categories");
+  form(
+    "套餐配置",
+    label("套餐标识", input("id", "text", plan?.id || "", "required")) +
+      label("名称", input("name", "text", plan?.name || "", "required")) +
+      label(
+        "月付价格（元）",
+        input(
+          "monthly",
+          "number",
+          (plan?.price_cents ?? 5000) / 100,
+          'min="0" step="0.01" required',
+        ),
+      ) +
+      label(
+        "年付价格（元）",
+        input(
+          "annual",
+          "number",
+          (plan?.annual_price_cents ?? 50000) / 100,
+          'min="0" step="0.01" required',
+        ),
+      ) +
+      label(
+        "每日问答次数",
+        input(
+          "daily_questions",
+          "number",
+          r.daily_questions ?? 50,
+          'min="0" required',
+        ),
+      ) +
+      label(
+        "每日下载次数",
+        input(
+          "daily_downloads",
+          "number",
+          r.daily_downloads ?? 20,
+          'min="0" required',
+        ),
+      ) +
+      label(
+        "企业席位",
+        input("seats", "number", r.seats ?? 1, 'min="1" required'),
+      ) +
+      label(
+        "状态",
+        select("active", [
+          ["1", "上架"],
+          ["0", "下架"],
+        ], plan?.active === 0 ? "0" : "1"),
+      ) +
+      `<div class="full"><h3>可访问的公开资料分类</h3><p class="hint">留空表示全部公开法规分类。</p>${categories.map((c) => `<label class="actions"><input type="checkbox" name="categories" value="${c.id}"${r.categories?.includes(c.id) ? " checked" : ""}>${esc(c.name)}</label>`).join("")}</div>`,
+    (f) =>
+      api("/api/plans", {
+        id: f.get("id"),
+        name: f.get("name"),
+        price_cents: Math.round(Number(f.get("monthly")) * 100),
+        annual_price_cents: Math.round(Number(f.get("annual")) * 100),
+        days: 30,
+        active: f.get("active") === "1",
+        entitlements: {
+          classifications: ["public_regulation"],
+          ...(f.getAll("categories").length
+            ? { categories: f.getAll("categories") }
+            : {}),
+          daily_questions: Number(f.get("daily_questions")),
+          daily_downloads: Number(f.get("daily_downloads")),
+          seats: Number(f.get("seats")),
+        },
+      }),
+  );
+}
+async function buy(id, period) {
+  await api("/api/orders", { plan_id: id, period });
+  const plans = $("#detail[open] #subscription-plans");
+  if (plans) await views.billing(plans);
+  else await render();
+  message(state.status.payments_configured
+    ? "订单已创建，点击“前往支付”。付款确认后开通订阅。"
+    : "测试订单已创建。当前未配置收款，订阅尚未开通。");
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-action]");
+  if (!b) return;
+  const fn = actions[b.dataset.action];
+  if (!fn) return;
+  b.disabled = true;
+  try {
+    await fn(b.dataset.id, b);
+  } catch (err) {
+    if (!err.subscriptionRequired) message(err.message, true);
+  } finally {
+    b.disabled = false;
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.matches("[data-select]")) {
+    const id = e.target.dataset.select;
+    if (e.target.checked) state.selected.add(id);
+    else state.selected.delete(id);
+    $("#selected-count").textContent = "已选择 " + state.selected.size + " 份";
+  }
+});
+window.addEventListener("hashchange", () => {
+  if($("#detail").open) $("#detail").close();
+  const p = location.hash.slice(1);
+  if (state.user && routes[p] && document.querySelector('nav [data-page="' + CSS.escape(p) + '"]')) {
+    state.page = p;
+    render();
+  }
+});
+$("#login-form").addEventListener(
+  "invalid",
+  () => {
+    $("#login-error").textContent = "请填写登录名和密码后再登录。";
+  },
+  true,
+);
+$("#login-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const b = e.submitter;
+  b.disabled = true;
+  $("#login-error").textContent = "";
+  try {
+    const data = await api(
+      "/api/login",
+      Object.fromEntries(new FormData(e.target)),
+    );
+    state.token = data.token;
+    await connect();
+    e.target.reset();
+  } catch (err) {
+    $("#login-error").textContent = err.message;
+    state.token = "";
+  } finally {
+    b.disabled = false;
+  }
+};
+$("#connect").onclick = async () => {
+  state.token = $("#bootstrap-token").value.trim();
+  try {
+    await connect();
+    $("#bootstrap-token").value = "";
+  } catch (e) {
+    $("#login-error").textContent = e.message;
+    state.token = "";
+  }
+};
+$("#logout").onclick = async () => {
+  try {
+    if (state.activeTask)
+      await api("/api/cancel-job", { id: state.activeTask });
+    await api("/api/logout", {});
+  } finally {
+    state.token = "";
+    state.user = null;
+    state.selected.clear();
+    clearTimeout(state.poll);
+    releasePreview();
+    $("#content").replaceChildren();
+    $("#detail-content").replaceChildren();
+    $("#detail").close();
+    $("#app").hidden = true;
+    $("#login-view").hidden = false;
+  }
+};
+
+if (!window.ANSHE_EMBEDDED) {
+  api("/api/login-options").then((options) => {
+    const form = $("#login-form");
+    if (options.registration_enabled)
+      window.setupCustomerRegistration(form, form.elements.username, form.elements.password);
+  }).catch(() => {});
+}
+if (window.ANSHE_EMBEDDED) {
+  connect().catch((error) => {
+    document.querySelector('#app').hidden = false;
+    message(error.message, true);
+    window.parent.postMessage({type:'anshe-session-check'}, location.origin);
+  });
+}
+$("#refresh").onclick = () => render();
+$("#close-detail").onclick = () => $("#detail").close();
+// Best-effort browser controls. Original access is enforced by the server.
+const previewOpen = () => $("#detail").open && !!$(".preview-wrap");
+function maskPreview(masked) {
+  if (!previewOpen()) return;
+  $("#detail").classList.toggle("preview-masked", masked);
+  if (masked) $(".preview-wrap video")?.pause();
+}
+for (const event of ["copy", "cut", "dragstart", "selectstart", "contextmenu"]) {
+  document.addEventListener(event, e => {
+    if (previewOpen()) e.preventDefault();
+  }, true);
+}
+let captureTimer;
+function protectKeys(e) {
+  if (!previewOpen()) return;
+  const key = e.key.toLowerCase();
+  const capture = key === "printscreen" ||
+    (e.metaKey && e.shiftKey && (["Digit3", "Digit4", "Digit5"].includes(e.code) || key === "s"));
+  if (capture || ((e.metaKey || e.ctrlKey) && ["s", "p", "c", "x", "insert"].includes(key))) {
+    e.preventDefault();
+    if (capture) {
+      maskPreview(true);
+      clearTimeout(captureTimer);
+      captureTimer = setTimeout(() => maskPreview(document.hidden || !document.hasFocus()), 1600);
+    }
+  }
+}
+document.addEventListener("keydown", protectKeys, true);
+document.addEventListener("keyup", protectKeys, true);
+window.addEventListener("blur", () => maskPreview(true));
+window.addEventListener("focus", () => maskPreview(document.hidden));
+document.addEventListener("visibilitychange", () => maskPreview(document.hidden));
+window.addEventListener("beforeprint", () => maskPreview(true));
+window.addEventListener("afterprint", () => maskPreview(document.hidden));

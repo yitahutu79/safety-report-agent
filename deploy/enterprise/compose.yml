@@ -1,0 +1,82 @@
+# Separate services/volumes/networks: no internal storage mounted by commercial service.
+# Prepare key files, private models and directory ownership BEFORE starting (see deployment manual).
+x-service: &service
+  build:
+    context: ../..
+    dockerfile: deploy/enterprise/Dockerfile
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp:rw,nosuid,nodev,size=2g,mode=1777]
+  mem_limit: 6g
+  pids_limit: 256
+services:
+  internal:
+    <<: *service
+    command: [--realm, internal, --data, /data, --key-file, /run/secrets/storage.key, --bind, 0.0.0.0, --port, '8871']
+    environment:
+      ENTERPRISE_MODEL_URL: http://10.90.1.10:11434/v1
+      ENTERPRISE_MODEL_ID: ${INTERNAL_MODEL_ID:-qwen3.5:4b}
+      ENTERPRISE_MODELS_DIR: /models
+      ENTERPRISE_ASR_MODEL: /models/whisper-small
+      ENTERPRISE_TRUSTED_PROXY: 10.90.1.3
+    volumes:
+      - ./state/internal:/data
+      - ./keys/internal.key:/run/secrets/storage.key:ro
+      - ./models/internal:/models:ro
+    networks:
+      internal_net: {ipv4_address: 10.90.1.2}
+  commercial:
+    <<: *service
+    command: [--realm, commercial, --data, /data, --key-file, /run/secrets/storage.key, --bind, 0.0.0.0, --port, '8871']
+    environment:
+      ENTERPRISE_MODEL_URL: http://10.90.2.10:11434/v1
+      ENTERPRISE_MODEL_ID: ${COMMERCIAL_MODEL_ID:-qwen3.5:4b}
+      ENTERPRISE_MODELS_DIR: /models
+      ENTERPRISE_ASR_MODEL: /models/whisper-small
+      ENTERPRISE_TRUSTED_PROXY: 10.90.2.3
+      ANSHE_CUSTOMER_REGISTRATION: ${ANSHE_CUSTOMER_REGISTRATION:-1}
+      ALIPAY_APP_ID: ${ALIPAY_APP_ID:-}
+      ALIPAY_SELLER_ID: ${ALIPAY_SELLER_ID:-}
+      ALIPAY_SANDBOX: ${ALIPAY_SANDBOX:-1}
+      ALIPAY_PRIVATE_KEY_FILE: /run/payments/private.pem
+      ALIPAY_PUBLIC_KEY_FILE: /run/payments/alipay-public.pem
+      ALIPAY_NOTIFY_URL: https://${COMMERCIAL_DOMAIN:-localhost}/api/payment/notify
+    volumes:
+      - ./state/commercial:/data
+      - ./keys/commercial.key:/run/secrets/storage.key:ro
+      - ./models/commercial:/models:ro
+      - ./payments:/run/payments:ro
+    networks:
+      commercial_net: {ipv4_address: 10.90.2.2}
+  internal_https:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ['127.0.0.1:8443:443']
+    volumes:
+      - ./Caddyfile.internal:/etc/caddy/Caddyfile:ro
+      - internal_tls:/data
+    cap_drop: [ALL]
+    networks:
+      internal_net: {ipv4_address: 10.90.1.3}
+  commercial_https:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      COMMERCIAL_DOMAIN: ${COMMERCIAL_DOMAIN:-localhost}
+    ports: ['443:443', '80:80']
+    volumes:
+      - ./Caddyfile.commercial:/etc/caddy/Caddyfile:ro
+      - commercial_tls:/data
+    cap_drop: [ALL]
+    networks:
+      commercial_net: {ipv4_address: 10.90.2.3}
+networks:
+  internal_net:
+    ipam: {config: [{subnet: 10.90.1.0/24}]}
+  commercial_net:
+    ipam: {config: [{subnet: 10.90.2.0/24}]}
+volumes:
+  internal_tls:
+  commercial_tls:

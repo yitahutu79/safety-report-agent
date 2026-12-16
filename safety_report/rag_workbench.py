@@ -4,12 +4,25 @@ import re
 
 
 def search_project(chunks, index_path, query, limit):
+    from .video_search import prioritize_video, question_time, single_character_matches, time_distance
+    literal = single_character_matches(chunks, query, limit)
+    if literal is not None:
+        return literal, "literal", ""
+    at = question_time(query)
+    if at is not None:
+        hits = [dict(c, time_distance=gap) for c in chunks if (gap := time_distance(c, at)) is not None]
+        return sorted(hits, key=lambda c: c["time_distance"])[:limit], "video_time", ""
+
+    from .knowledge_qa import article_matches
+    articles = article_matches(query, chunks)
+    if articles is not None:
+        return articles[:limit], "article", ""
     index = HybridEvidenceIndex(chunks, index_path)
     try:
         results = index.search(query, max(limit*3,20))
         results = expand_source_context(chunks,results,query,limit)
         mode = 'hybrid_qdrant_rrf' if index.client and not index.semantic_error else 'keyword_fallback'
-        return results, mode, index.semantic_error
+        return prioritize_video(chunks, results, query, limit), mode, index.semantic_error
     finally:
         index.close()
 
@@ -38,7 +51,7 @@ def expand_source_context(chunks,results,query,limit):
         if number is None or not title(item):continue
         for other in chunks:
             n=body(other)
-            if n is not None and number<n<=number+3 and other.get('source')==item.get('source') and other.get('sha256')==item.get('sha256') and not title(other):
+            if n is not None and number<n<=number+3 and other.get('source')==item.get('source') and other.get('sha256')==item.get('sha256') and other.get('document_id')==item.get('document_id') and other.get('document_revision')==item.get('document_revision') and not title(other):
                 candidates[other['id']]=other;ranks.setdefault(other['id'],rank)
     query_tokens=tokens(query)
     field_aliases={'成立日期':('成立日期','成立于','注册时间','成立时间'),'经营范围':('经营范围',),'名称':('企业名称','公司名称','有限公司'),'地址':('注册地址','建设地址','地址'),'生产规模':('生产规模','年产','产能'),'产品名称':('产品名称',),'通用名称':('通用名称',),'危险性分类':('危险性概述','GHS危险性类别','危险性分类')}

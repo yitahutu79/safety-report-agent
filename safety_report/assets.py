@@ -3,7 +3,10 @@ from pathlib import Path
 import threading
 import re
 
-TEXT = {'.docx', '.pdf', '.csv', '.txt', '.md', '.json'}
+VIDEO = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
+VIDEO_LIMIT = 512_000_000
+PROJECT_FILE_LIMIT = 80_000_000
+TEXT = VIDEO | {'.docx', '.pdf', '.csv', '.txt', '.md', '.json'}
 RASTER = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tif', '.tiff'}
 DRAWINGS = {'.dwg', '.dxf', '.svg'}
 OTHER = {'.doc', '.xls', '.xlsx', '.ppt', '.pptx'}
@@ -18,9 +21,11 @@ def classify(name, role='auto'):
     if suffix in TEMP or Path(name).name.lower() in {'.ds_store', 'thumbs.db'} or Path(name).name.startswith('~$'):
         return {'skip': True, 'message': '这是备份或临时辅助文件，当前不纳入正式资料；请在原软件确认并导出有效版本后上传'}
     if suffix not in TEXT | RASTER | DRAWINGS | OTHER:
-        raise ValueError('暂不支持此格式；可导入 Word、PDF、文本、图片或 DWG/DXF 原图')
+        raise ValueError('暂不支持此格式；可导入 Word、PDF、文本、图片、视频或 DWG/DXF 原图')
     if role not in {'auto', 'source', 'reference', 'figure', 'attachment'}:
         raise ValueError('资料用途无效')
+    if suffix in VIDEO and role not in {'auto', 'source', 'attachment'}:
+        raise ValueError('视频请选择自动识别、本项目事实资料或仅归档')
     if role == 'auto':
         drawing_pdf = suffix == '.pdf' and re.search(r'总图|工艺.*图|布置图|位置图|示意图|消防.*图|电气图', Path(name).stem)
         role = 'figure' if suffix in RASTER or drawing_pdf else 'attachment' if suffix in DRAWINGS | OTHER else 'source'
@@ -136,8 +141,6 @@ def resolve_figure_placements(report, figures):
             reason = ''
             if not section:
                 reason = '指定章节不存在'
-            elif section.get('generation_status') in {'not_generated', 'failed'} or section.get('needs_rewrite') or section.get('generation_error'):
-                reason = '指定章节未生成或生成失败'
             elif location.get('heading') and location['heading'] not in [section['title']]+section.get('subheadings',[]):
                 reason='指定小节不存在'
             elif location.get('paragraph_index') is not None:

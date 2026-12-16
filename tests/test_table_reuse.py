@@ -62,11 +62,11 @@ def test_word_parser_and_confirmed_report_reuse_keep_native_geometry(tmp_path):
     assert source_tables(tmp_path,[f])[0]['headers']==item()['headers']
     assert source_tables(tmp_path,[{**f,'active':False}])==[]
 
-def test_table_insertion_into_ungenerated_chapter_exports_table_but_keeps_missing_notice(tmp_path):
+def test_table_insertion_into_ungenerated_chapter_exports_table_without_inline_notice(tmp_path):
     report={'confirmed_fields':[],'sections':[{'title':'2 概况','subheadings':['2.1 布置'],'generation_status':'not_generated','paragraphs':[],'tables':[]}]}
     result=insert_source_table(report,item(),'2','2.1 布置');out=tmp_path/'out.docx';write_docx(result,{},out)
     with zipfile.ZipFile(out) as z:
-        text=z.read('word/document.xml').decode();assert '<w:vMerge' in text and '本章尚未生成' in text
+        text=z.read('word/document.xml').decode();assert '<w:vMerge' in text and '本章尚未生成' not in text
 
 
 def test_source_table_http_reuse_saves_version_and_rejects_locked_or_stale(tmp_path,monkeypatch):

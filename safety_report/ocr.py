@@ -1,6 +1,8 @@
 """Local OCR for PDF pages without sufficient embedded text."""
 from contextlib import closing
 from functools import lru_cache
+import os
+from pathlib import Path
 from io import BytesIO
 from threading import Lock
 
@@ -13,6 +15,11 @@ _ENGINE_LOCK = Lock()
 def _engine():
     from rapidocr import RapidOCR
 
+    folder=os.environ.get('SAFETY_OCR_MODELS_DIR')
+    if folder:
+        root=Path(folder);names={'Det':'PP-OCRv6_det_small.onnx','Rec':'PP-OCRv6_rec_small.onnx','Cls':'ch_ppocr_mobile_v2.0_cls_mobile.onnx'}
+        if not all((root/name).is_file() for name in names.values()):raise ValueError('离线OCR模型未准备，禁止运行期自动联网下载')
+        return RapidOCR(params={f'{key}.model_path':str(root/name) for key,name in names.items()})
     return RapidOCR()
 
 

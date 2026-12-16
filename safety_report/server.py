@@ -19,7 +19,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit, parse_qs, quote
 
-from .pipeline import analyze, generate, merge_fields, extract_model_fields, validate_ready, plan_missing_materials
+from .pipeline import analyze, cached_documents, generate, merge_fields, extract_model_fields, validate_ready, plan_missing_materials
 from .documents import retrieve, parse_file
 from .rag_workbench import search_project, retrieval_metrics
 from . import provider, settings, assets, versions, knowledge_qa, public_research
@@ -47,7 +47,10 @@ POOL = ThreadPoolExecutor(max_workers=2)
 SESSIONS = {}
 DATA = ROOT / 'data'
 _KNOWLEDGE_STORES = {}
-def knowledge_base():
+def knowledge_base(model=None):
+    if os.environ.get('SAFETY_PLATFORM_BRIDGE'):
+        from .platform_knowledge import PlatformKnowledge
+        return PlatformKnowledge(model)
     root = DATA.resolve()
     with LOCK:
         return _KNOWLEDGE_STORES.setdefault(str(root), KnowledgeBase(root / 'knowledge-base.json', root / 'knowledge' / 'qdrant'))
@@ -178,9 +181,31 @@ def project_lock(pid):
         return PROJECT_LOCKS.setdefault(pid, threading.RLock())
 
 
+def record_task(state, values):
+    operation = values.get("current_operation")
+    now = time.time()
+    tasks = state.setdefault("task_history", [])
+    if values.get("busy") and operation:
+        tasks.append(dict(kind=operation, created=now, state="running"))
+    if tasks and tasks[-1]["state"] == "running":
+        task = tasks[-1]
+        if values.get("message") or values.get("error"):
+            task["progress"] = (values.get("error") or values["message"])[:400]
+        if values.get("busy") is False:
+            if values.get("report_version"):
+                task["version"] = values["report_version"]
+            stopped = "已停止" in values.get("message", "")
+            task["state"] = "failed" if values.get("error") else "cancelled" if stopped else "completed"
+            if "部分" in task.get("progress","") and "失败" in task["progress"]:
+                task["state"] = "partial"
+    elif values.get("report_version") and values.get("message","").startswith("已组装总稿"):
+        tasks.append(dict(kind="assembly", created=now, state="completed", progress=values["message"], version=values["report_version"]))
+
+
 def state_update(target, **values):
     with LOCK:
         state = load(target / 'state.json')
+        record_task(state, values)
         state.update(values)
         state['updated_at'] = time.time()
         save(target / 'state.json', state)
@@ -251,14 +276,38 @@ def delete_project_file(target, data):
                 field.update(value=values[0] if len(values)==1 else '', conflict=len(values)>1)
     remaining = [f for f in state['files'] if f['id'] not in selected_ids]
     # Invalidate first so an interrupted cleanup cannot expose stale retrieval results.
-    state_update(target, files=remaining, fields=fields, analysis_dirty=True,
+    state_update(target, files=remaining, fields=fields, analysis_dirty=True, uploads_need_reread=True,
                  source_changes_pending=True, report_outdated=(target / 'report.json').exists(),
                  chunk_count=0, data_revision=state['data_revision']+1, preflight_result=None,
                  message='已删除项目上传副本；请重新读取剩余资料。已有报告版本及其中引用快照保留。')
-    for name in ('analysis.json', 'node-checkpoints.json', 'preflight-checkpoints.json'):
+    for name in ('node-checkpoints.json', 'preflight-checkpoints.json'):
         (target / name).unlink(missing_ok=True)
-    if (target / 'knowledge' / 'qdrant').exists():
-        shutil.rmtree(target / 'knowledge' / 'qdrant')
+    # Keep only unaffected parser snapshots. Never retain deleted source text in this cache.
+    kept_files = {f["stored"] for f in remaining}
+    kept_docs = [d for d in analysis.get("documents", []) if d["file"] in kept_files]
+    kept_refs = [d for d in analysis.get("reference_documents", []) if d["file"] in kept_files]
+    if kept_docs or kept_refs:
+        save(target / "analysis.json", {
+            "documents": kept_docs, "reference_documents": kept_refs,
+            "chunks": [c for d in kept_docs for c in d["chunks"]],
+            "reference_chunks": [c for d in kept_refs for c in d["chunks"]],
+            "fields": fields,
+            "intake_coverage": [r for r in analysis.get("intake_coverage", [])
+                                if r.get("file_id") not in selected_ids and r.get("file") not in names],
+        })
+    else:
+        (target / "analysis.json").unlink(missing_ok=True)
+    index_path = target / "knowledge" / "qdrant"
+    if index_path.exists():
+        if kept_docs:
+            from .documents import discard_project_vectors
+            try:
+                discard_project_vectors(index_path, removed_ids)
+            except Exception:
+                logging.exception("无法按条清理已删除资料的索引，丢弃派生索引以便下次恢复")
+                shutil.rmtree(index_path)
+        else:
+            shutil.rmtree(index_path)
     for file in selected:
         (target / 'uploads' / file['stored']).unlink(missing_ok=True)
         if not any(f['sha256'] == file['sha256'] for f in remaining):
@@ -319,7 +368,34 @@ def remove_uploads(target, state, ids):
     return {'ok': True, 'removed': len(removed), 'message': message}
 
 
-def analyze_project(target, model=None):
+def update_model_fields(result, model, target):
+    """Cache successful model extraction per document, including empty responses."""
+    if not model:
+        return 0
+    config = [model.get(k) for k in ("provider", "base_url", "model", "json_mode")]
+    key = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+    pending = [d for d in result["documents"] if d["chunks"] and d.get("field_model") != key]
+    if not pending:
+        return 0
+    chunks = [c for doc in pending for c in doc["chunks"]]
+    ids = {c["id"] for c in chunks}
+    fields = copy.deepcopy(result["fields"])
+    for field in fields:
+        field["candidates"] = [c for c in field["candidates"]
+                               if c.get("method") != "model" or c["evidence_id"] not in ids]
+    state_update(target, message=f"正在对 {len(pending)} 份尚未用当前模型提取的资料筛选相关片段")
+    try:
+        updated = extract_model_fields({"fields": fields, "chunks": chunks}, model)
+    except ValueError as exc:
+        result["warnings"].append("智能字段提取失败，已保留常规提取与人工填写：" + str(exc))
+        return 0
+    result["fields"] = updated["fields"]
+    for doc in pending:
+        doc["field_model"] = key
+    return len(pending)
+
+
+def analyze_project(target, model=None, cancel_event=None):
     state = upgrade_state(load(target / 'state.json'))
     source_files = [f for f in state['files'] if is_text_source(f)]
     previous = load(target / 'analysis.json', {})
@@ -328,80 +404,136 @@ def analyze_project(target, model=None):
                               'document_source': f.get('document_source', ''),
                               'document_date': f.get('document_date', ''),
                               'document_version': f.get('document_version', '')} for f in state['files']}
-    result = analyze([target / 'uploads' / f['stored'] for f in source_files], previous,
-        on_file=lambda index, total, name: state_update(target, message=f'正在读取 {index}/{total}：' + labels.get(name, name)))
-    from .project_intake import attach_section_context
+    from .project_intake import (attach_section_context, incremental_candidates, is_reference,
+                                 reference_analysis, reference_reuse_profile)
+    def check():
+        if cancel_event is not None and cancel_event.is_set():
+            raise provider.GenerationCancelled()
+
+    state_update(target, message="正在检查资料变动和已有解析记录")
+    paths = [target / "uploads" / f["stored"] for f in source_files]
+    ref_paths = [target / "uploads" / f["stored"] for f in state["files"] if is_reference(f)]
+    cached = cached_documents(paths, previous.get("documents", []), check)
+    ref_cached = cached_documents(ref_paths, previous.get("reference_documents", []), check)
+    added_frames = added_frame_texts = 0
+    # Upgrade earlier sparse video snapshots once, without repeating speech recognition.
+    for path in paths:
+        old = cached.get(path.name)
+        if old and path.suffix.lower() in assets.VIDEO and old.get("video", {}).get("duration"):
+            from .enterprise_media import FRAME_OCR_VERSION, supplement_project_frames
+            if old["video"].get("frame_ocr_version", 0) < FRAME_OCR_VERSION:
+                cached[path.name] = supplement_project_frames(path, old, check, lambda phase: state_update(
+                    target, message=f"{labels[path.name]} · {phase}"))
+                updated = cached[path.name]["video"]
+                added_frames += updated["frames"] - old["video"]["frames"]
+                added_frame_texts += updated["ocr"] - old["video"]["ocr"]
+    reused = set(cached) | set(ref_cached)
+    total = len(paths) + len(ref_paths) - len(reused)
+    progress, parsed = "", 0
+    def on_file(index, count, name):
+        nonlocal progress, parsed
+        check()
+        parsed += 1
+        progress = f"复用 {len(reused)} 份 · 正在解析 {parsed}/{total}：" + labels.get(name, name)
+        state_update(target, message=progress)
+    def parse_source(path):
+        if path.suffix.lower() in assets.VIDEO:
+            from .enterprise_media import project_video
+            return project_video(path, check, lambda phase: state_update(target, message=f"{progress} · {phase}"))
+        if path.suffix.lower() != '.pdf':
+            return parse_file(path)
+        from .report_pdf_worker import parse_report_pdf
+        return parse_report_pdf(path, lambda page, count, phase: state_update(
+            target, message=f'{progress} · 第 {page}/{count} 页 · {phase}'), cancel_event)
+    result = analyze(paths, previous, on_file=on_file, parser=parse_source, cached=cached)
+    check()
     for document in result['documents']:
-        attach_section_context(document)
+        if document["file"] not in cached:
+            attach_section_context(document)
         label = labels.get(document['file'], document['file'])
         for chunk in document['chunks']:
             chunk['source'] = label
             chunk.update(metadata.get(document['file'], {}))
-    for chunk in result['chunks']:
-        stored_name = chunk['source']
-        chunk['source'] = labels.get(stored_name, stored_name)
-        chunk.update(metadata.get(stored_name, {}))
     for field in result['fields']:
         for candidate in field['candidates']:
             candidate['source'] = labels.get(candidate['source'], candidate['source'])
     result['warnings'] = [next((message.replace(stored, name, 1) for stored, name in labels.items() if message.startswith(stored)), message) for message in result['warnings']]
-    if model:
-        try:
-            result = extract_model_fields(result, model)
-        except ValueError as exc:
-            result['warnings'].append('智能字段提取失败，已保留常规提取与人工填写：' + str(exc))
-    from .project_intake import reference_analysis,automatic_candidates,reference_reuse_profile,available_files
-    from .structured_data import merge_candidates
-    refs,reference_chunks,reference_warnings=reference_analysis(target,state['files'],previous)
+    def parse_reference(path):
+        on_file(None, None, path.name)
+        return parse_source(path)
+    refs, reference_chunks, reference_warnings = reference_analysis(
+        target, state["files"], previous, parser=parse_reference, cached=ref_cached)
+    check()
     documents={d['file']:d for d in result['documents']+refs}
     for file in state['files']:
         document=documents.get(file['stored'])
+        file['parsed'] = bool(document and document.get('chunks'))
         if document is not None:
             if not document['chunks']:file['read_status']='未提取到文字，请查看提示'
+            elif document.get("video"):
+                v = document["video"]
+                subtitle = f"字幕 {v['subtitles']} 段" if v['subtitle_tracks'] else "无独立字幕轨"
+                file["read_status"] = f"抽帧 {v['frames']} 张 · 画面文字 {v['ocr']} 帧 · {subtitle} · 语音 {v['speech']} 段"
             elif document.get('low_text_pages'):file['read_status']='有页面文字不足，请查看提示'
             elif document.get('ocr_pages'):file['read_status']='已 OCR，待核对'
             elif file['role']=='reference':file['read_status']='参考正文已读取，项目适用性待确认'
             else:file['read_status']='已读取'
         elif Path(file['name']).suffix.lower() in assets.TEXT and file['role']=='source':file['read_status']='未读取，请查看提示'
         else:file['read_status']=file['status']
-    if not result['chunks'] and not reference_chunks:
+    if not result['chunks'] and not reference_chunks and (paths or ref_paths or not previous):
         state_update(target,files=state['files'],warnings=result['warnings']+reference_warnings)
         raise ValueError('没有提取出可用文本，已上传但无法读取的文件请转换或OCR')
+    check()
     result.update(reference_documents=refs,reference_chunks=reference_chunks)
     result['warnings']+=reference_warnings
-    auto,coverage=automatic_candidates(result,state['files'])
-    from .project_intake import excluded_content_locations
-    excluded=excluded_content_locations(result)
-    structured=load(target / 'structured-data.json',[])
-    current_signatures={r['signature'] for r in auto}
-    retired=[r for r in structured if r.get('extraction_method')=='local_pattern_candidate' and r.get('status')=='draft' and r.get('revision')==1 and not r.get('history') and r.get('signature') not in current_signatures]
-    if retired:
-        save(target/'retired-fragment-candidates.json',load(target/'retired-fragment-candidates.json',[])+retired)
-        retired_ids={r['id'] for r in retired};structured=[r for r in structured if r['id'] not in retired_ids]
-    # Approved/edited records retain their original quote and audit trail; only add readable context.
-    for record in structured:
-        context=next((r['source_quote'] for r in auto if r['file_id']==record['file_id'] and r['source_locator']==record['source_locator'] and record['source_quote'] in r['source_quote']),None)
-        if context:record['source_context']=context
-    added=merge_candidates(structured,auto)
-    save(target / 'structured-data.json',structured)
-    reuse=reference_reuse_profile(result,state['files'],project_profile(target,state)['headings'],load(target / 'reference-reuse.json',{}))
-    save(target / 'reference-reuse.json',reuse)
-    result['intake_coverage']=coverage
-    result['fields'] = merge_fields(state.get('fields', []), result['fields'])
-    state_update(target, message='正在建立项目语义知识索引（首次会下载中文向量模型）')
+    state_update(target, message=f"复用 {len(reused)} 份 · 正在合并项目字段并检查冲突")
+    model_files = update_model_fields(result, model, target)
+    check()
+    structured_before = load(target / 'structured-data.json', [])
+    structured, retired, added, coverage, extracted = incremental_candidates(
+        result, state["files"], previous, copy.deepcopy(structured_before), reused)
+    old_reuse = load(target / "reference-reuse.json", {})
+    reuse = reference_reuse_profile(result, state["files"], project_profile(target,state)["headings"],
+                                    old_reuse, reused=ref_cached if old_reuse else ())
+    result["intake_coverage"] = coverage
+    result["fields"] = merge_fields(state.get("fields", []), result["fields"])
+    check()
+    state_update(target, message=f"复用 {len(reused)} 份 · 正在同步项目检索索引，仅计算变化的片段")
     from .documents import HybridEvidenceIndex
-    semantic_index = HybridEvidenceIndex(result['chunks'], target / 'knowledge' / 'qdrant', rebuild=True)
+    semantic_index = HybridEvidenceIndex(result["chunks"], target / "knowledge" / "qdrant",
+                                         previous_chunks=previous.get("chunks", []))
+    vectors = None
     if semantic_index.client:
+        vectors = semantic_index.changes
         semantic_index.close()
-    else:
-        result['warnings'].append('语义索引未就绪，生成时将使用关键词检索：' + (semantic_index.semantic_error or '索引未配置'))
+    elif result["chunks"] or semantic_index.semantic_error:
+        result["warnings"].append("语义索引未就绪，生成时将使用关键词检索：" + (semantic_index.semantic_error or "索引未配置"))
+    counts = {"parsed": len(documents) - len(reused), "reused": len(reused),
+              "failed": total - len(documents) + len(reused), "structured": extracted,
+              "model_files": model_files, "vectors": vectors}
+    if added_frames:
+        counts.update(added_frames=added_frames, added_frame_texts=added_frame_texts)
+    changed = (bool(added or retired) or reference_chunks != previous.get("reference_chunks", [])
+               or result["chunks"] != previous.get("chunks", []) or result["fields"] != state.get("fields"))
     with LOCK:
-        save(target / 'analysis.json', result)
-        state_update(target, fields=result['fields'], files=state['files'], warnings=result['warnings'],
-                     chunk_count=len(result['chunks']),reference_chunk_count=len(reference_chunks),structured_candidate_count=len(structured),
-                     reference_reuse_count=len(reuse['body_blocks']),intake_coverage=coverage,
-                     data_revision=state['data_revision']+int(bool(added or retired or reference_chunks!=previous.get('reference_chunks',[]))),
-                     report_outdated=bool(state.get('report_version')) or state['report_outdated'],analysis_dirty=False, uploads_need_reread=False, stage='review')
+        check()
+        if retired:
+            save(target / "retired-fragment-candidates.json", load(target / "retired-fragment-candidates.json", []) + retired)
+        if structured_before != structured or not (target / "structured-data.json").exists():
+            save(target / "structured-data.json", structured)
+        if old_reuse != reuse:
+            save(target / "reference-reuse.json", reuse)
+        # Operational counts belong to state, and must not invalidate chapter checkpoints.
+        if {**previous, "reused_documents": result["reused_documents"]} != result:
+            save(target / "analysis.json", result)
+        state_update(target, fields=result["fields"], files=state["files"], warnings=result["warnings"],
+                     chunk_count=len(result["chunks"]), reference_chunk_count=len(reference_chunks),
+                     structured_candidate_count=len(structured), reference_reuse_count=len(reuse["body_blocks"]),
+                     intake_coverage=coverage, intake_update=counts,
+                     data_revision=state["data_revision"] + int(changed),
+                     report_outdated=state["report_outdated"] or (bool(state.get("report_version")) and changed),
+                     analysis_dirty=False, uploads_need_reread=False, stage="review")
+    result["intake_update"] = counts
     return result
 
 
@@ -562,7 +694,7 @@ def knowledge_qa_job(target, question, scope, model, cancel_event):
             chunks = load(target / 'analysis.json', {}).get('chunks', [])
             evidence, mode, warning = search_project(chunks, target / 'knowledge' / 'qdrant', question, 8)
         else:
-            store = knowledge_base()
+            store = knowledge_base(model)
             evidence = store.search(question, 8, purpose="reference")
             mode, warning = store.index_mode, ''
         if cancel_event.is_set():
@@ -594,13 +726,22 @@ def knowledge_qa_job(target, question, scope, model, cancel_event):
 def job(target, operation, use_llm=False, model=None, chapter_ids=None, instructions='', cancel_event=None, supplement_answers='', supplement_chapter='', subsections=None,defer_version=False):
     try:
         if operation == 'analyze':
-            result = analyze_project(target, model)
-            state_update(target, message=f"资料读取完成，复用 {result['reused_documents']} 份既有资料；已保留手工填写内容", busy=False, error='')
+            result = analyze_project(target, model, cancel_event)
+            timed_out = any('PDF 单页处理无响应' in warning for warning in result['warnings'])
+            counts = result["intake_update"]
+            message = f"增量更新完成，解析 {counts['parsed']} 份，复用 {counts['reused']} 份"
+            if counts.get("added_frames"):
+                message += f"，视频补查 {counts['added_frames']} 帧，新增 {counts['added_frame_texts']} 帧文字"
+            if counts["failed"]:
+                message += f"，失败 {counts['failed']} 份，请查看读取提示"
+            if timed_out:
+                message += "。有 PDF 超时，请补充可读版本"
+            state_update(target, message=message, busy=False, current_operation="", error="")
         else:
             state = upgrade_state(load(target / 'state.json'))
             if state['analysis_dirty']:
                 state_update(target, message='先读取新增资料，保留现有草稿')
-                analyze_project(target)
+                analyze_project(target, cancel_event=cancel_event)
                 state = upgrade_state(load(target / 'state.json'))
             analysis = load(target / 'analysis.json')
             from .report_source import confirmed_sources
@@ -619,6 +760,9 @@ def job(target, operation, use_llm=False, model=None, chapter_ids=None, instruct
             linked_views=apply_links_to_evidence(calculation_evidence+measure_evidence,load(target / 'professional-links.json',[]),ProfessionalLedger(target / 'professional.json',state['report_type']).list(),CalculationLedger(target / 'calculations.json').list(),MeasuresLedger(target / 'measures.json').list())
             kb_path = DATA / 'knowledge-base.json'
             kb_digest = hashlib.sha256(kb_path.read_bytes()).hexdigest() if kb_path.exists() else ''
+            knowledge = knowledge_base(model)
+            if os.environ.get('SAFETY_PLATFORM_BRIDGE'):
+                kb_digest = knowledge.revision()
             # A checkpoint belongs to this exact request, project state, KB revision and model.
             # The API key contributes only to a one-way digest and is never saved in the checkpoint.
             scope = {'analysis': analysis, 'fields': state['fields'], 'profile': profile, 'previous': previous,
@@ -633,7 +777,7 @@ def job(target, operation, use_llm=False, model=None, chapter_ids=None, instruct
                 on_section=lambda section: save(target / 'section.checkpoint.json', section),
                 cancel_event=cancel_event, retrieval_path=target / 'knowledge' / 'qdrant',
                 supplement_answers=supplement_answers, supplement_chapter=supplement_chapter,
-                knowledge_retriever=knowledge_base().search,
+                knowledge_retriever=knowledge.search,
                 measure_evidence=measure_evidence, calculation_evidence=calculation_evidence,
                 professional_evidence=professional_evidence, node_checkpoint=node_checkpoint,subsections=subsections)
             if cancel_event and cancel_event.is_set():
@@ -663,7 +807,7 @@ def job(target, operation, use_llm=False, model=None, chapter_ids=None, instruct
                 if node_checkpoint:
                     node_checkpoint.clear()
     except provider.GenerationCancelled:
-        state_update(target, busy=False, cancel_requested=False, current_operation='', message='已停止生成；已完成节点保存在本地，再次使用相同设置可继续，上一版草稿保留', error='')
+        state_update(target, busy=False, cancel_requested=False, current_operation='', message=('已停止读取，文件和已有草稿均已保留' if operation == 'analyze' else '已停止生成；已完成节点保存在本地，再次使用相同设置可继续，上一版草稿保留'), error='')
     except Exception as exc:
         logging.exception('后台任务失败：%s', operation)
         message = str(exc) if isinstance(exc, ValueError) else '处理失败，原草稿已保留；请检查资料或联系管理员查看日志'
@@ -707,6 +851,8 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def authorized(self):
+        if os.environ.get('SAFETY_PLATFORM_WORKER'):
+            return hmac.compare_digest(self.headers.get('X-Report-Worker', ''), os.environ['SAFETY_PLATFORM_WORKER'])
         if not os.environ.get('APP_PASSWORD'):
             return True
         cookie = SimpleCookie()
@@ -775,6 +921,24 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/report-types':
                 return self.json({'types': [{'id': ident, 'name': info['name'], 'confirmed_structure': info['confirmed_structure']}
                                              for ident, info in REPORT_TYPES.items()]})
+            if path == '/api/knowledge/discover' and os.environ.get('SAFETY_PLATFORM_BRIDGE'):
+                term = query.get('q', [''])[0].strip()
+                if not 1 <= len(term) <= 160:
+                    raise ValueError('法规检索词需为1至160字')
+                results = []
+                try:
+                    items = public_research.search(term)
+                except Exception:
+                    items = []
+                for item in items:
+                    link = item.get('href', '')
+                    if public_research.official_url(link) and not any(r['url'] == link for r in results):
+                        results.append({'name': str(item.get('title') or term)[:120], 'url': link, 'kind': 'document'})
+                if not results:
+                    from .enterprise_regulations import discover_from_official_directory
+                    return self.json({'results': discover_from_official_directory(term),
+                                      'mode': 'official_directory'})
+                return self.json({'results': results, 'mode': 'web_search'})
             if path == '/api/knowledge/research':
                 return self.json(public_research.latest(DATA))
             if path == '/api/knowledge/recommendations':
@@ -838,6 +1002,10 @@ class Handler(BaseHTTPRequestHandler):
             if not match:
                 return self.json({'error': '页面不存在'}, 404)
             target, action = directory(match[1]), match[2] or ''
+            if action == 'qa-status':
+                with LOCK:
+                    saved = load(target / 'state.json')
+                    return self.json({k: saved.get(k) for k in ('busy','message','error','qa_result','current_operation')})
             if action.startswith('download/'):
                 name = action.split('/', 1)[1]
                 if not query.get('version') and versions.working_revision(target) and name in {'report.pdf','report.docx','report.json','review.json','review.html'}:return self.json({'error':'本轮编辑尚未保存为版本，请先保存；旧版本可到版本记录下载'},409)
@@ -1089,7 +1257,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('请选择知识库并填写不超过 500 字的问题')
                     if scope == 'project' and (state.get('analysis_dirty') or not load(target / 'analysis.json', {}).get('chunks')):
                         raise ValueError('请先上传并读取当前项目资料')
-                    model = settings.resolve(DATA, data.get('model_id'))
+                    model = settings.resolve_qa(DATA, data.get('model_id'))
                     event = threading.Event()
                     with LOCK:
                         JOB_CANCELLATIONS[str(target)] = event
@@ -1312,7 +1480,10 @@ class Handler(BaseHTTPRequestHandler):
                     if not filename or len(filename) > 180 or '\x00' in filename:
                         raise ValueError('文件名无效或过长')
                     info = assets.classify(filename, query.get('role', ['auto'])[0])
-                    data = self.body(80_000_000)
+                    video = Path(filename).suffix.lower() in assets.VIDEO
+                    data = self.body(assets.VIDEO_LIMIT if video else assets.PROJECT_FILE_LIMIT)
+                    if len(data) != int(self.headers.get("Content-Length", "0")):
+                        raise ValueError("文件未完整上传，请重新选择视频或文件")
                     if info.get('skip'):
                         return self.json({'ok': True, 'skipped': True, 'message': filename + '：' + info['message']})
                     if not data:
@@ -1339,16 +1510,19 @@ class Handler(BaseHTTPRequestHandler):
                     if known_law:
                         return self.json({'ok': True, 'duplicate': True, 'knowledge_duplicate': True,
                             'existing_id': known_law['id'], 'message': '知识库已存在相同法规文本“'+known_law['title']+'”，无需重复上传；请到知识库核对并启用'})
-                    if len(state['files']) >= 100 or sum(f['size'] for f in state['files']) + len(data) > 600_000_000:
-                        raise ValueError('每个项目最多 100 个文件、总计 600 MB')
+                    if len(state['files']) >= 100 or sum(
+                        f['size'] for f in state['files'] if (Path(f['name']).suffix.lower() in assets.VIDEO) == video
+                    ) + len(data) > (2_000_000_000 if video else 600_000_000):
+                        raise ValueError('每个项目最多 100 个文件，视频总计 2 GB，其他资料总计 600 MB')
                     ident = secrets.token_hex(8)
                     stored = ident + '_' + filename
                     (target / 'uploads' / stored).write_bytes(data)
-                    state['files'].append({'id': ident, 'name': filename, 'stored': stored, 'size': len(data), 'sha256': digest, 'active': True, 'text_keys': sorted(text_keys),
+                    state['files'].append({'id': ident, 'uploaded_at': time.time(), 'name': filename, 'stored': stored, 'size': len(data), 'sha256': digest, 'active': True, 'text_keys': sorted(text_keys),
                         'document_type': suggest_document_type(filename), 'document_source': '', 'document_date': '', 'document_version': '', **info})
-                    state_update(target, files=state['files'], analysis_dirty=state['analysis_dirty'] or info['role'] == 'source',
+                    readable = is_text_source(state["files"][-1]) or info["role"] == "reference"
+                    state_update(target, files=state['files'], analysis_dirty=state['analysis_dirty'] or readable,
                         report_outdated=(target / 'report.json').exists() or (target / 'report.docx').exists(),
-                        source_changes_pending=state['source_changes_pending'] or info['role'] == 'source',
+                        source_changes_pending=state['source_changes_pending'] or readable,
                         data_revision=state['data_revision'] + 1, message='已补充资料；已有信息和草稿均保留')
                     return self.json({'ok': True, 'file_id': ident, 'message': '资料已接收'})
                 data = self.input_json()
@@ -1552,9 +1726,9 @@ class Handler(BaseHTTPRequestHandler):
                 if action == 'cancel':
                     with LOCK:
                         event = JOB_CANCELLATIONS.get(str(target))
-                    if not state.get('busy') or state.get('current_operation') not in {'generate', 'preflight', 'knowledge-qa', 'structured-extract'} or not event:
+                    if not state.get('busy') or state.get('current_operation') not in {'analyze', 'generate', 'preflight', 'knowledge-qa', 'structured-extract'} or not event:
                         raise ValueError('当前没有可停止的生成或资料检查任务')
-                    state_update(target, cancel_requested=True, message='正在停止当前任务并结束模型请求；已有草稿保留')
+                    state_update(target, cancel_requested=True, message='正在停止读取，已上传文件和已有草稿保留' if state.get('current_operation') == 'analyze' else '正在停止当前任务并结束模型请求；已有草稿保留')
                     provider.cancel_request(event)
                     return self.json({'ok': True, 'message': '已发送停止请求'})
                 if action=='delete-files' and 'ids' in data:
@@ -1646,7 +1820,10 @@ class Handler(BaseHTTPRequestHandler):
                         report_outdated=True, data_revision=state['data_revision'] + 1, message='文件用途或图件设置已保存；已有草稿保留')
                     return self.json({'ok': True})
                 if action in {'analyze', 'generate'}:
-                    if not any(f.get('active', True) for f in state['files']):
+                    if action == "analyze" and data.get("upgrade_video") and state["analysis_dirty"]:
+                        raise ValueError("项目还有其他资料变更，请回到资料导入一并读取。")
+                    clearing = action == "analyze" and state["analysis_dirty"] and (target / "analysis.json").exists()
+                    if not clearing and not any(f.get('active', True) for f in state['files']):
                         raise ValueError('请先上传资料')
                     use_llm = data.get('use_llm', False) is True
                     model = settings.resolve(DATA, data.get('model_id')) if use_llm or data.get('ai_extract') else None
@@ -1687,10 +1864,10 @@ class Handler(BaseHTTPRequestHandler):
                         validate_ready(state['fields'])
                         if not (target / 'analysis.json').exists():
                             raise ValueError('请先读取资料')
-                    cancel_event = threading.Event() if action == 'generate' else None
+                    cancel_event = threading.Event()
                     if cancel_event:
                         JOB_CANCELLATIONS[str(target)] = cancel_event
-                    state_update(target, busy=True, cancel_requested=False, current_operation=action, error='', model_id=data.get('model_id', ''), message='正在读取新增资料' if action == 'analyze' else '正在生成新版本，已有草稿保留')
+                    state_update(target, busy=True, cancel_requested=False, current_operation=action, error='', model_id=data.get('model_id', state.get('model_id','') if data.get('upgrade_video') else ''), message='正在检查新增和变更资料' if action == 'analyze' else '正在生成新版本，已有草稿保留')
                     args=[target,action,use_llm,model,chapters,instructions,cancel_event,supplement_answers,supplement_chapter,subsection_scope]
                     if data.get('defer_version') is True or subsection_scope:args.append(True)
                     POOL.submit(job,*args)
@@ -1724,12 +1901,15 @@ class Handler(BaseHTTPRequestHandler):
                     assert_unchanged(existing,report,load(target/'chapter-workflow.json',{}))
                     report['professional_links']=current_links(target,state)
                     report['quality_review'] = project_quality(target,report,state)
+                    export = lambda r, p: export_report(target, r, p, state['files'])
                     if action == 'restore':
                         import shutil
                         previous = versions.version_directory(target, data['version'])
-                        export = lambda r, p: shutil.copyfile(previous / 'report.docx', p)
-                    else:
-                        export = lambda r, p: export_report(target, r, p, state['files'])
+                        if not versions.has_draft_placeholders(previous / 'report.docx'):
+                            def export(r, p):
+                                shutil.copyfile(previous / 'report.docx', p)
+                                if (previous / 'report.pdf').exists():
+                                    shutil.copyfile(previous / 'report.pdf', p.with_suffix('.pdf'))
                     description = '恢复到历史内容'
                     if action == 'edit':
                         description = ('新增章节：' + data['add_chapter'][:150] if data.get('add_chapter') else
@@ -1770,6 +1950,7 @@ def main():
         state = upgrade_state(load(file))
         versions.preserve_legacy(file.parent)
         if state.get('busy'):
+            record_task(state, dict(busy=False, error="上次任务因服务重启中断"))
             state.update(busy=False, message='上次任务因服务重启中断，已有草稿保留，请重新执行')
         if not state['report_version']:
             records = versions.history(file.parent)

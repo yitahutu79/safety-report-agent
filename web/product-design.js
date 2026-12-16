@@ -104,7 +104,7 @@ const recycleButton=button('回收站',async()=>{
 },'recycle-button');
 $('#projects').after(recycleButton);
 const recycleDialog=el('dialog');recycleDialog.id='project-trash-dialog';recycleDialog.innerHTML='<h2>项目回收站</h2><p class="muted">项目移入回收站后不会出现在项目列表，可在此恢复。</p><div id="project-trash-list"></div><div class="dialog-actions"><button type="button" class="secondary" id="project-trash-close">关闭</button></div>';document.body.append(recycleDialog);$('#project-trash-close').onclick=()=>recycleDialog.close();
-listProjects().catch(error=>notify(error.message));
+// init() loads projects after authentication and only for accounts with report access.
 
 // Shared repository test records are available even before a project is selected.
 const testRecordPanel=el('section',undefined,'card test-record-panel hidden');
@@ -239,6 +239,6 @@ const editorialShowView=showView;showView=function(name){if(name!=='draft')docum
 
 // Resume completed nodes for the same request; the user can start fresh explicitly.
 const nodeProgressHelp=el('div',undefined,'node-progress-help');
-nodeProgressHelp.append(el('div','按目录逐小节编写：每个小节独立调用模型，完成检查后暂存；失败或停止后，使用相同模型、章节和修改要求重试，可恢复已完成部分。资料或设置改变后自动重新执行；整章未通过审核时不会写入报告版本。'));
+nodeProgressHelp.append(el('div','按目录逐小节编写：每个小节独立调用模型，完成检查后暂存；失败或停止后，使用相同模型、章节和修改要求重试，可恢复已完成部分。资料或设置改变后自动重新执行；草稿导出保留已保存的正文和图表，待复核项见核对清单。'));
 nodeProgressHelp.append(button('清除未完成节点进度',async()=>{if(!selected)return;if(!confirm('清除后，下次生成将从头执行。已有报告、项目资料和历史版本不会删除。继续吗？'))return;await post(endpoint('clear-node-progress'),{});notify('已清除未完成节点进度');},'secondary'));
 generationDisclosure.before(nodeProgressHelp);
