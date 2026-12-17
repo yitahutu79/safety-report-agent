@@ -1924,12 +1924,12 @@ function userFields() {
     ) +
     label("登录名", input("username", "text", "", 'required minlength="2"')) +
     label(
-      "密码（至少12位）",
+      "密码（至少6位）",
       input(
         "password",
         "password",
         "",
-        'required minlength="12" autocomplete="new-password"',
+        'required minlength="6" autocomplete="new-password"',
       ),
     )
   );
@@ -1939,12 +1939,12 @@ function passwordForm(id) {
     "设置登录",
     label("登录名", input("username", "text", "", 'required minlength="2"')) +
       label(
-        "新密码（至少12位）",
+        "新密码（至少6位）",
         input(
           "password",
           "password",
           "",
-          'required minlength="12" autocomplete="new-password"',
+          'required minlength="6" autocomplete="new-password"',
         ),
       ),
     async (f) => {

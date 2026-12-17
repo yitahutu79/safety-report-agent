@@ -2,6 +2,8 @@
 (() => {
   'use strict';
   const q = (s) => document.querySelector(s);
+  const proofs = new URLSearchParams(location.hash.startsWith('#setup?') ? location.hash.slice(7) : '');
+  if (location.hash.startsWith('#setup?')) history.replaceState(null, '', location.pathname + location.search);
   const loginForm = q('#login-form');
   loginForm.querySelector('.eyebrow')?.remove();
   loginForm.querySelector('h1').textContent = '登录安设智编';
@@ -215,6 +217,83 @@
       await refreshAccount();if(me.report_access)await init();
     }catch(error){q('#login-error').textContent=error.message;}
   }
+  function offerSetup(pending, select) {
+    if (!pending?.length) return;
+    const entry = document.createElement('button');
+    entry.type = 'button';
+    entry.className = 'secondary';
+    first.before(entry);
+    const form = document.createElement('form');
+    form.id = 'owner-setup';
+    form.className = loginForm.className;
+    form.hidden = true;
+    form.innerHTML = '<h1>首次设置</h1><p>请为本机创建主管理员账号。已有公司账号请使用公司提供的网址。</p>' +
+      '<label>管理范围<select name="realm"></select></label>' +
+      '<label>登录名<input name="username" required minlength="2" maxlength="80" autocomplete="username" placeholder="2–80 个字符，不含空格"></label>' +
+      '<label>密码<input name="password" required type="password" autocomplete="new-password" minlength="6" maxlength="256" placeholder="至少 6 位，建议使用更长的独立密码"></label>' +
+      '<label>确认密码<input name="confirm" required type="password" autocomplete="new-password" placeholder="再次输入密码"></label>' +
+      '<p role="alert"></p><button class="primary" type="submit">创建管理员并进入工作台</button>' +
+      '<button type="button" class="secondary">返回登录或注册</button>';
+    loginForm.after(form);
+    const fields = form.elements;
+    const error = form.querySelector('[role="alert"]');
+    const submit = form.querySelector('[type="submit"]');
+    const back = form.querySelector('[type="button"]');
+    for (const realm of pending) {
+      if (proofs.has(realm)) fields.realm.add(new Option(realm === 'internal' ? '企业内部管理员' : '商用平台管理员', realm));
+    }
+    const update = () => {
+      entry.hidden = !pending.includes(select.value);
+      entry.textContent = select.value === 'internal' ? '首次设置企业内部管理员' : '首次设置商用平台管理员';
+    };
+    select.addEventListener('change', update);
+    update();
+    function reset() {
+      error.textContent = '';
+      fields.username.value = fields.password.value = fields.confirm.value = '';
+    }
+    fields.realm.onchange = reset;
+    back.onclick = () => {
+      reset();
+      form.hidden = true;
+      loginForm.hidden = false;
+      q('#platform-username').focus();
+    };
+    entry.onclick = () => {
+      if (!proofs.has(select.value)) {
+        q('#login-error').textContent = '请在安装工作台的电脑上重新双击启动工作台，在自动打开的页面完成首次设置。';
+        return;
+      }
+      fields.realm.value = select.value;
+      loginForm.hidden = true;
+      form.hidden = false;
+      fields.username.focus();
+    };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      if (fields.password.value !== fields.confirm.value) {
+        error.textContent = '两次输入的密码不一致，请重新确认。';
+        return;
+      }
+      const realm = fields.realm.value;
+      submit.disabled = back.disabled = fields.realm.disabled = true;
+      error.textContent = '正在创建管理员…';
+      try {
+        const response = await fetch('/api/platform/setup', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({realm, proof: proofs.get(realm), username: fields.username.value.trim(), password: fields.password.value})
+        });
+        if (!response.ok) throw Error((await response.json()).error);
+        reset();
+        location.reload();
+      } catch (e) {
+        error.textContent = e.message;
+        submit.disabled = back.disabled = fields.realm.disabled = false;
+      }
+    };
+    if (pending.length === select.options.length && proofs.has(select.value)) entry.click();
+  }
   fetch('/api/platform/login-options').then((r)=>r.ok?r.json():null).then((value)=>{
     if(!value?.realms?.length)return;
     const select=q('#platform-realm');
@@ -222,7 +301,8 @@
     if(value.registration_enabled && value.realms.includes('commercial')){
       window.setupCustomerRegistration(loginForm,q('#platform-username'),q('#password'),select);
     }
-  }).catch(()=>{});
+    offerSetup(value.setup, select);
+  }).catch(()=>{q('#login-error').textContent='无法读取登录选项，请刷新后重试。';});
   loginForm.onsubmit=async(event)=>{event.preventDefault();await login();};
   q('#platform-connect').onclick=()=>login(true);
   // Keep project evidence Q&A, retire only the duplicate global KB management UI.

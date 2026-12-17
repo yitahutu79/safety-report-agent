@@ -118,6 +118,7 @@ class Platform:
         self.workers = {}
         self.children = []
         self.login_attempts = {}
+        self.local_login_lock = threading.Lock()
         self.base_url = ''
         self.trusted_proxies = frozenset(
             str(ipaddress.ip_address(value.strip()))
@@ -147,7 +148,66 @@ class Platform:
         self.migration = (migrate_knowledge(self.stores['internal'], self.legacy_data)
                           if 'internal' in self.stores else {'imported': 0})
 
+    def pending_setup(self):
+        if self.runtime_mode != 'local':
+            return []
+        pending = []
+        for realm, store in self.stores.items():
+            with store.connect() as c:
+                if c.execute("SELECT 1 FROM users WHERE id=? AND password IS NULL AND disabled=0",
+                             (self.owners[realm],)).fetchone():
+                    pending.append(realm)
+        return pending
+
+    def setup_owner(self, values, ip, device):
+        import sqlite3
+        from .enterprise_security import password_hash
+        realm = values.get('realm')
+        if realm not in self.pending_setup():
+            raise Forbidden('该账号类型已完成初始化，请直接登录')
+        denied = Forbidden('首次设置链接已失效，请重新双击启动工作台')
+        proof = values.get('proof')
+        if not isinstance(proof, str) or not re.fullmatch(r'[0-9]{10}\.[0-9a-f]{64}', proof):
+            raise denied
+        issued, signature = proof.split('.')
+        if not 0 <= time.time() - int(issued) <= 600:
+            raise denied
+        try:
+            token = json.loads((self.home / realm / 'keys/storage.admin.json').read_text())['token']
+        except (OSError, ValueError, KeyError, TypeError):
+            raise denied
+        message = f'initial-setup:{realm}:{issued}'.encode()
+        if not hmac.compare_digest(signature, hmac.new(token.encode(), message, hashlib.sha256).hexdigest()):
+            raise denied
+        name, password = values.get('username'), values.get('password')
+        if not isinstance(name, str) or not 2 <= len(name.strip()) <= 80 or not name.strip().isprintable():
+            raise ValueError('登录名需 2–80 个可见字符')
+        name = name.strip()
+        if name == password or any(ch.isspace() for ch in name):
+            raise ValueError('登录名不能含空格或与密码相同')
+        digest = password_hash(password)
+        uid, store = self.owners[realm], self.stores[realm]
+        try:
+            with store.connect() as c:
+                # Consume the original credential atomically, even across simultaneous tabs.
+                changed = c.execute("""UPDATE users SET username=?,password=?,token_hash=?
+                    WHERE id=? AND role='superadmin' AND disabled=0 AND password IS NULL AND token_hash=?""",
+                    (name, digest, secrets.token_hex(32), uid, hashlib.sha256(token.encode()).hexdigest()))
+                if changed.rowcount != 1:
+                    raise denied
+                c.execute('DELETE FROM sessions WHERE user_id=?', (uid,))
+        except sqlite3.IntegrityError as exc:
+            raise ValueError('登录名已被使用，请更换') from exc
+        store.audit(uid, 'owner_setup', realm, ip=ip, device=device)
+        return dict(realm=realm, username=name, password=password)
+
     def login(self, values, ip, device=''):
+        if self.runtime_mode == 'local' and ip == '127.0.0.1':
+            with self.local_login_lock:
+                return self._login(values, ip, device, local=True)
+        return self._login(values, ip, device, local=False)
+
+    def _login(self, values, ip, device, local):
         realm = values.get('realm', 'internal')
         if not isinstance(realm, str) or realm not in self.stores:
             raise ValueError('账号类型无效')
@@ -159,11 +219,15 @@ class Platform:
                                    for address, attempts in self.login_attempts.items()
                                    if any(now - at < 300 for at in attempts)}
             attempts = self.login_attempts.setdefault(ip, [])
-            if len(attempts) >= 8:
+            if local:
+                del attempts[:-5]
+            elif len(attempts) >= 8:
                 self.stores[realm].audit('anonymous', 'login_rate_limit', realm, 'denied', ip, device)
                 raise LoginRateLimited('登录尝试过多，请5分钟后重试')
             # Concurrent password checks must reserve a slot before verifying credentials.
             attempts.append(now)
+        if local and len(attempts) > 5:
+            time.sleep(0.75)
         store = self.stores[realm]
         try:
             with store.request_context(ip, device):
@@ -177,7 +241,9 @@ class Platform:
         sid = secrets.token_urlsafe(36)
         with self.lock:
             attempts = self.login_attempts.get(ip, [])
-            if now in attempts:
+            if local:
+                attempts.clear()
+            elif now in attempts:
                 attempts.remove(now)
             for old in [k for k,v in self.sessions.items() if v['expires'] < now]:
                 self.sessions.pop(old, None)
@@ -485,7 +551,7 @@ def make_handler(platform):
                     return self.reply((platform.root/'web'/path[1:]).read_bytes(), mime='text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
                 if path == '/api/platform/login-options' and self.command == 'GET':
                     commercial = platform.stores.get('commercial')
-                    return self.reply({'realms': list(platform.stores),
+                    return self.reply({'realms': list(platform.stores), 'setup': platform.pending_setup(),
                                        'registration_enabled': bool(commercial and commercial.registration_enabled())})
                 if path == '/api/register' and self.command == 'POST':
                     commercial = platform.stores.get('commercial')
@@ -494,8 +560,16 @@ def make_handler(platform):
                     body = self.body(16_000)
                     return self.proxy(platform.library('commercial'), path, body,
                                       {'X-Forwarded-For': self.remote_ip()})
-                if path == '/api/login' and self.command=='POST':
-                    sid = platform.login(self.input_json(16_000), self.remote_ip(), self.headers.get('User-Agent', ''))
+                if path in ('/api/login', '/api/platform/setup') and self.command == 'POST':
+                    values = self.input_json(16_000)
+                    device = self.headers.get('User-Agent', '')
+                    if path == '/api/platform/setup':
+                        if (platform.runtime_mode != 'local' or self.client_address[0] != '127.0.0.1'
+                                or self.headers.get('Origin') != 'http://' + self.headers.get('Host', '')
+                                or self.headers.get_content_type() != 'application/json'):
+                            raise Forbidden('仅允许通过本机启动器首次设置')
+                        values = platform.setup_owner(values, self.remote_ip(), device)
+                    sid = platform.login(values, self.remote_ip(), device)
                     secure = '; Secure' if os.environ.get('COOKIE_SECURE')=='1' else ''
                     return self.reply({'ok': True}, headers={'Set-Cookie': f'{COOKIE}={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800{secure}'})
                 if path == '/api/platform/report-evidence' and self.command=='POST':

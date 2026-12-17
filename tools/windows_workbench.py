@@ -11,7 +11,10 @@ import sys
 import time
 import urllib.error
 import urllib.request
-import webbrowser
+if __package__:
+    from .setup_link import open_workbench
+else:
+    from setup_link import open_workbench
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,7 +89,7 @@ def remove_pid_file() -> None:
 def start() -> int:
     if service_ready():
         print("工作台已经在运行，正在打开浏览器。")
-        webbrowser.open(URL)
+        open_workbench(URL)
         return 0
 
     old_pid = read_pid()
@@ -121,7 +124,7 @@ def start() -> int:
         if service_ready():
             print(f"工作台已启动：{URL}")
             print(f"运行日志：{LOG_FILE}")
-            webbrowser.open(URL)
+            open_workbench(URL)
             return 0
         time.sleep(0.25)
 

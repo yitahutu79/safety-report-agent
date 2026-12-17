@@ -8,8 +8,8 @@ class Forbidden(PermissionError):
 
 
 def password_hash(password):
-    if not isinstance(password, str) or len(password) < 12 or len(password) > 256:
-        raise ValueError("密码需12—256位")
+    if not isinstance(password, str) or not password.strip() or len(password) < 6 or len(password) > 256:
+        raise ValueError("密码需6—256位，不能全为空格")
     salt = secrets.token_bytes(16)
     return salt + hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
 

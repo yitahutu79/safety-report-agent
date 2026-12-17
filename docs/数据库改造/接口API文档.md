@@ -18,6 +18,8 @@
 | --- | --- |
 | GET `/api/platform/login-options` | 当前入口的 `realms` 数组和 `registration_enabled` 开关。 |
 | POST `/api/register` | 匿名注册，固定发往商用域。仅接收 `username` 和 `password`。成功返回 201，随后使用 `commercial` 登录。 |
+| GET `/api/platform/login-options` | 返回开放的账号类型、注册开关以及待初始化的本机域列表 `setup`。 |
+| POST `/api/platform/setup` | 仅限本机直接同源访问。提交 `realm`、`username`、`password` 和启动器签发的 10 分钟有效证明 `proof`。成功后原初始化凭证失效并签发登录会话，无法重复初始化。 |
 | POST `/api/login` | 填 `realm`、`username`、`password`，首次初始化登录可填 `realm` 与 `credential`。成功后设置 HttpOnly 会话。 |
 | GET `/api/platform/me` | `id`、`name`、`realm`、`role`、`report_access` 等当前会话信息。 |
 | GET `/api/platform/isolation` | 主管理员查看部署模式及可见域存储就绪状态。 |
@@ -36,7 +38,7 @@
 
 ## 客户注册
 
-两个入口均从根路径调用 `POST /api/register`，无需凭证。请求为 JSON 对象，登录名去除首尾空白后长度为 2–80 个字符，不接受内嵌空白或控制字符。密码为 12–256 位，不可全为空白或与登录名相同。确认密码只在前端比对。不可提交角色、期限、所属域或套餐。
+两个入口均从根路径调用 `POST /api/register`，无需凭证。请求为 JSON 对象，登录名去除首尾空白后长度为 2–80 个字符，不接受内嵌空白或控制字符。密码为 6–256 位，不可全为空白或与登录名相同。确认密码只在前端比对。不可提交角色、期限、所属域或套餐。
 
 返回 201 和 `{"ok":true,"activation_required":true}`。注册接口不签发登录凭证。`activation_required` 表示使用付费功能需要开通。新账号登录后，综合入口 `GET /api/platform/me` 返回 `report_access=true`、`free_tier=true`。独立资料库 `GET /api/status` 返回 `free_tier=true`，不进入 `billing_only` 模式。开通后重新请求相应接口刷新权限。
 

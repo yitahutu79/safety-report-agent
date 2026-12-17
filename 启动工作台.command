@@ -27,5 +27,5 @@ for attempt in range(50):
 else:
     raise SystemExit('启动失败，请查看 /private/tmp/safety-report-agent.stderr.log')
 CHECK
-/usr/bin/open 'http://127.0.0.1:8765'
+"$python_bin" "$project_root/tools/setup_link.py"
 print '工作台已在后台运行，此窗口可以关闭。退出系统或重启后，请再次双击启动。'

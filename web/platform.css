@@ -86,3 +86,8 @@ dialog.platform-subscription iframe{display:block;width:100%;height:58dvh;margin
 .project-file-actions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .project-file-actions button.secondary{font-size:13px;padding:6px 10px}
 body.unified-platform #knowledge-qa{display:none!important}
+
+#login #owner-setup {max-height:calc(100dvh - 48px); overflow:auto; box-sizing:border-box}
+#owner-setup [role=alert]:empty {display:none}
+#owner-setup [role=alert] {font-weight:600; color:inherit}
+#login button[hidden] {display:none}

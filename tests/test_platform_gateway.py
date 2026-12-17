@@ -107,6 +107,7 @@ def test_authenticated_upload_validation_does_not_revoke_session(gateway):
 
 def test_login_rate_limit_and_failed_attempt_audit(gateway):
     platform, port = gateway
+    platform.runtime_mode = 'internal'
     for _ in range(2):
         login(port, 'internal', admin_token(platform, 'internal'))
     invalid = json.dumps({'realm': 'internal', 'credential': 'incorrect'})
@@ -352,3 +353,45 @@ def test_project_upload_task_and_new_file_share(gateway):
     item = request(port,'GET','/api/platform/project-center',Cookie=cookie)[2]['projects'][0]
     assert [(t['kind'],t['state']) for t in item['tasks']]==[('share','completed'),('upload-file','failed')]
     assert 'session' not in item['tasks'][0]
+
+
+def test_first_setup(gateway):
+    from urllib.parse import parse_qs, urlsplit
+    from tools.setup_link import setup_url
+    platform, port = gateway
+    url = f'http://127.0.0.1:{port}'
+    path = '/api/platform/setup'
+    options = '/api/platform/login-options'
+    old = admin_token(platform, 'internal')
+    link = setup_url(url, platform.home)
+    assert old not in link
+    proofs = parse_qs(urlsplit(link).fragment.removeprefix('setup?'))
+    assert set(proofs) == {'internal', 'commercial'}
+    headers = {'Origin': url, 'Content-Type': 'application/json'}
+    values = dict(realm='internal', username='manager', password='123456', proof=proofs['internal'][0])
+
+    def submit(**changes):
+        return request(port, 'POST', path, json.dumps({**values, **changes}), **headers)[0]
+
+    assert request(port, 'POST', path, json.dumps(values))[0] == 401
+    assert submit(proof='') == 401
+    assert submit(realm='commercial') == 401
+    assert submit(password='12345') == 400
+    assert submit() == 200
+    assert submit(password='another') == 401
+    assert request(port, 'POST', '/api/login', json.dumps(dict(realm='internal',credential=old)))[0] == 401
+    assert request(port, 'GET', options)[2]['setup'] == ['commercial']
+    assert submit(realm='commercial', proof=proofs['commercial'][0]) == 200
+    assert setup_url(url, platform.home) == url
+    assert request(port, 'POST', '/api/login', json.dumps(dict(username='manager', password='123456')))[0] == 200
+
+
+def test_local_retry_without_lockout(gateway):
+    platform, port = gateway
+    store = platform.stores['internal']
+    admin = store.auth(admin_token(platform, 'internal'))
+    store.set_password(admin, admin['id'], 'local-admin', 'abcdef')
+    for _ in range(9):
+        assert request(port, 'POST', '/api/login', json.dumps(dict(username='local-admin', password='wrong')))[0] == 401
+    assert request(port, 'POST', '/api/login', json.dumps(dict(username='local-admin', password='abcdef')))[0] == 200
+    assert not platform.login_attempts.get('127.0.0.1')

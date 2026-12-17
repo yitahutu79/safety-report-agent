@@ -15,7 +15,7 @@ window.setupCustomerRegistration = function (loginForm, usernameField, passwordF
     <h1>注册订阅账号</h1>
     <p>注册后即可免费编写报告、预览和检索公开资料。导出成果与 AI 知识问答需要订阅。</p>
     <label>登录名<input name="username" autocomplete="username" placeholder="2–80 个字符，不含空格" minlength="2" maxlength="80" required></label>
-    <label>密码<input name="password" type="password" autocomplete="new-password" placeholder="12–256 位" minlength="12" maxlength="256" required></label>
+    <label>密码<input name="password" type="password" autocomplete="new-password" placeholder="6–256 位" minlength="6" maxlength="256" required></label>
     <label>确认密码<input name="confirm" type="password" autocomplete="new-password" placeholder="再次输入密码" required></label>
     <p id="registration-error" role="alert"></p>
     <button type="submit" class="primary">注册并进入工作台</button>

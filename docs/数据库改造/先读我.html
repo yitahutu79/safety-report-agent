@@ -8,7 +8,7 @@ header{padding:40px max(24px,calc((100vw - 1260px)/2));background:#142c43;color:
 article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px;border:1px solid #d9e1e8;border-radius:10px;scroll-margin-top:16px}section>h1{font-size:28px;border-bottom:1px solid #d9e1e8;padding-bottom:18px}img{display:block;max-width:100%;height:auto;border:1px solid #d9e1e8;border-radius:6px;margin:24px 0}pre{padding:18px;background:#eef3f6;overflow:auto;font-size:13px}code{overflow-wrap:anywhere}p code,li code{background:#eef3f6;padding:2px 4px;border-radius:3px}table{border-collapse:collapse;min-width:600px;width:100%;font-size:14px}td,th{padding:10px 12px;border:1px solid #ccd7e0;vertical-align:top;text-align:left}th{background:#eaf0f4}.table-wrap{overflow:auto;margin:20px 0}.tag{display:inline-block;font-size:13px;background:#dbe9f4;color:#183e5d;padding:3px 10px;border-radius:4px}button{border:1px solid #dbe7f0;padding:9px 14px;background:#fff;color:#17283b;border-radius:5px;cursor:pointer;font:inherit}footer{padding:12px 24px 40px;text-align:center;color:#4a6072}
 @media(max-width:760px){.layout{display:block;padding:16px}nav{position:static;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:20px}nav a{margin:0}section{padding:18px}header{padding:24px}section>h1{font-size:24px}}
 @media print{body{background:white;font-size:11pt}header{background:white;color:#17283b;padding:0}header p{color:#17283b}header button,nav{display:none}.layout{display:block;padding:0}section{padding:0;border:0;page-break-before:always}img{max-height:24cm;object-fit:contain}pre{white-space:pre-wrap}table{min-width:0;font-size:9pt}.table-wrap{overflow:visible}}
-</style></head><body><header><span class="tag">本机开发测试版 · 2026-12-16</span>
+</style></head><body><header><span class="tag">本机开发测试版 · 2026-12-17</span>
 <h1>安设智编 · 使用、技术与验收说明</h1><p>本包供开发协作、演示和样本验证。报告、知识与账号使用 8765 综合入口，内外库按各自账号和存储运行。截图供操作对照。</p>
 <button type="button" onclick="window.print()">打印 / 另存为PDF</button></header>
 <div class="layout"><nav aria-label="说明目录"><a href="#deliverables">七项交付物</a><a href="#use">操作与截图</a><a href="#platform">综合平台说明</a><a href="#acceptance">整体验收与签字</a><a href="#scope">需求实施对照</a><a href="#architecture">系统架构图</a><a href="#database">数据库设计与技术</a><a href="#isolation">双库隔离</a><a href="#deploy">部署手册</a><a href="#environment">环境配置</a><a href="#api">接口 API</a><a href="#tests">功能测试记录</a><a href="#security">安全测试记录</a></nav><article><section id="deliverables"><h1 id="deliverables-开发交付物清单">开发交付物清单</h1>
@@ -70,14 +70,14 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li>将复测证据填入<a href="#acceptance">整体验收与签字记录</a>。最终签字使用双方确认的服务器、代表样本、测试账号和支付环境。</li>
 </ol>
 <p>安装包包含源文件与部署入口。公司数据、服务凭据和模型权重由部署管理员在目标环境独立准备。</p></section><section id="use"><h1 id="use-企业资料库操作手册">企业资料库操作手册</h1>
-<p>2026-12-16 · 本机开发测试版。报告编制、资料与知识中心、账号及订阅均可由 8765 综合入口使用。截图展示本机内部库和独立测试环境的订阅操作。</p>
+<p>2026-12-17 · 本机开发测试版。报告编制、资料与知识中心、账号及订阅均可由 8765 综合入口使用。截图展示本机内部库和独立测试环境的订阅操作。</p>
 <h2 id="use-开始使用">开始使用</h2>
 <ol>
 <li>在新机器按<a href="#deploy">部署说明</a>准备报告和企业库运行环境。Mac 双击「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。</li>
 <li>前往 <code>http://127.0.0.1:8765/</code>。登录时选择「企业内部账号」或「订阅账号」。已有公司部署时，使用管理员发放的 HTTPS 入口。</li>
-<li>首次建立主管理员时，展开「管理员或受邀成员凭证登录」，从对应域的 <code>.enterprise/&lt;realm&gt;/keys/storage.admin.json</code> 获取初始化凭证。日常登录用已设置的账号与密码。</li>
-<li>进入“账号设置”设置登录名、至少12位密码；成功后重新登录。初始化token在设置密码后失效。</li>
-<li>管理员在同页配置独立内网模型地址与模型名。不需要云模型Key。模型必须先在本机/公司服务器安装并运行。</li>
+<li>本机首次使用请在启动器自动打开的「首次设置」页面选择管理范围，填写登录名和两次密码，点击「创建管理员并进入工作台」。密码至少 6 位。若页面刷新或超过 10 分钟，请重新双击启动工作台。</li>
+<li>内部与商用管理员分别设置。切换登录页账号类型即可设置另一域。单域服务器首次配置或受邀成员可展开「管理员或受邀成员凭证登录」，凭证由部署管理员提供。登录后在「账号设置」设置登录名和密码，原凭证随即失效。</li>
+<li>管理员在「账号设置」配置独立内网模型地址与模型名。不需要云模型Key。模型必须先在本机/公司服务器安装并运行。</li>
 <li>等任务结束后，用对应系统的停止脚本关闭后台。更新代码后重新启动。前台手动启动的服务可在启动终端按 Ctrl+C 停止。</li>
 </ol>
 <p>后台服务由工作台自动管理。若启动后没有账号选择，请检查企业库环境 <code>.venv-enterprise</code> 是否安装完整。正式部署使用内外分开的单域服务；普通客户端只需要浏览器。旧桌面 Demo 包仅对应其原版本。</p>
@@ -105,7 +105,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </ol>
 <p><img alt="登录页的订阅注册入口" src="assets/login-subscription.png" /></p>
 <ol start="2">
-<li>输入 2–80 个字符的登录名和 12–256 位密码，重复输入密码，点「注册并进入工作台」。不需要管理员凭证。以后从「订阅账号」登录。</li>
+<li>输入 2–80 个字符的登录名和 6–256 位密码，重复输入密码，点「注册并进入工作台」。不需要管理员凭证。以后从「订阅账号」登录。</li>
 </ol>
 <p><img alt="订阅注册表单" src="assets/register-subscription.png" /></p>
 <ol start="3">
@@ -260,6 +260,10 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <p>当前界面时间及每日额度按北京时间展示/结算；存储时间为UTC时间戳。macOS 双击「停止工作台.command」结束服务。Windows脚本与Linux部署配置提供给后续目标平台验证，未声称在本机验证了其他操作系统。</p></section><section id="platform"><h1 id="platform-安设智编综合平台">安设智编综合平台</h1>
 <p>macOS 双击根目录的「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。访问 <a href="http://127.0.0.1:8765/">本机工作台</a>。已安装报告环境和企业库环境的开发机由同一个启动器管理后台服务。</p>
 <p>登录时选择「企业内部账号」或「订阅账号」，使用对应的登录名和密码。初始化凭证只在尚未设置密码时使用。企业内部主管理员登录后，原有项目、模板、草稿和版本仍从原项目目录读取。其他账号拥有自己的报告项目目录。</p>
+<h2 id="platform-首次登录">首次登录</h2>
+<p>本机首次安装后，双击启动工作台，在自动打开的「首次设置」页面选择管理范围，输入登录名并两次输入密码，点击「创建管理员并进入工作台」。密码至少 6 位，建议使用更长的独立密码。启动链接 10 分钟内有效，请勿转发。若刷新页面或链接过期，请重新双击启动器。</p>
+<p>内部与商用管理员分别设置。已有账号可直接登录。若还需初始化另一域，请在启动器打开的登录页切换账号类型，点击对应的「首次设置」按钮。普通客户选择「注册订阅账号」。本机连续输错密码会短暂放慢验证，输对即可登录。单域服务器保留登录限流。</p>
+<p>各自下载运行时，账号与数据保存在各自电脑。要使用公司已创建的账号，请访问公司的统一服务地址。</p>
 <h2 id="platform-本次更新的入口">本次更新的入口</h2>
 <ul>
 <li>主管理员点击「安全与隔离中心」查看存储拓扑、文档和向量计数、本域授权、拒绝记录与安全回归快照。详见<a href="#use">图文手册</a>。</li>
@@ -291,7 +295,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <tr>
 <td>内部员工</td>
 <td>企业内部主管理员或同部门的部门管理员</td>
-<td>账号与权限 → 创建内部账号。填姓名、部门、登录名和至少12位初始密码，角色选普通员工</td>
+<td>账号与权限 → 创建内部账号。填姓名、部门、登录名和至少6位初始密码，角色选普通员工</td>
 <td>在资料与知识中心勾选文档 → 设置权限，按人选择仅预览、可预览及下载、仅AI问答或禁止</td>
 </tr>
 <tr>
@@ -309,7 +313,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <tr>
 <td>管理员代开客户</td>
 <td>商用主管理员，登录时选订阅账号</td>
-<td>账号与权限 → 创建订阅账号。填姓名、登录名、至少12位初始密码及到期时间</td>
+<td>账号与权限 → 创建订阅账号。填姓名、登录名、至少6位初始密码及到期时间</td>
 <td>客户选择订阅账号登录，在套餐与订阅查看可用套餐和有效期。正式付款需先配置商户</td>
 </tr>
 </tbody>
@@ -1217,6 +1221,14 @@ COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
 <td>匿名注册，固定发往商用域。仅接收 <code>username</code> 和 <code>password</code>。成功返回 201，随后使用 <code>commercial</code> 登录。</td>
 </tr>
 <tr>
+<td>GET <code>/api/platform/login-options</code></td>
+<td>返回开放的账号类型、注册开关以及待初始化的本机域列表 <code>setup</code>。</td>
+</tr>
+<tr>
+<td>POST <code>/api/platform/setup</code></td>
+<td>仅限本机直接同源访问。提交 <code>realm</code>、<code>username</code>、<code>password</code> 和启动器签发的 10 分钟有效证明 <code>proof</code>。成功后原初始化凭证失效并签发登录会话，无法重复初始化。</td>
+</tr>
+<tr>
 <td>POST <code>/api/login</code></td>
 <td>填 <code>realm</code>、<code>username</code>、<code>password</code>，首次初始化登录可填 <code>realm</code> 与 <code>credential</code>。成功后设置 HttpOnly 会话。</td>
 </tr>
@@ -1279,7 +1291,7 @@ COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
 </tbody>
 </table></div>
 <h2 id="api-客户注册">客户注册</h2>
-<p>两个入口均从根路径调用 <code>POST /api/register</code>，无需凭证。请求为 JSON 对象，登录名去除首尾空白后长度为 2–80 个字符，不接受内嵌空白或控制字符。密码为 12–256 位，不可全为空白或与登录名相同。确认密码只在前端比对。不可提交角色、期限、所属域或套餐。</p>
+<p>两个入口均从根路径调用 <code>POST /api/register</code>，无需凭证。请求为 JSON 对象，登录名去除首尾空白后长度为 2–80 个字符，不接受内嵌空白或控制字符。密码为 6–256 位，不可全为空白或与登录名相同。确认密码只在前端比对。不可提交角色、期限、所属域或套餐。</p>
 <p>返回 201 和 <code>{"ok":true,"activation_required":true}</code>。注册接口不签发登录凭证。<code>activation_required</code> 表示使用付费功能需要开通。新账号登录后，综合入口 <code>GET /api/platform/me</code> 返回 <code>report_access=true</code>、<code>free_tier=true</code>。独立资料库 <code>GET /api/status</code> 返回 <code>free_tier=true</code>，不进入 <code>billing_only</code> 模式。开通后重新请求相应接口刷新权限。</p>
 <p>免费账号可创建项目、编写和保存版本、预览获准的公开资料及调用 <code>POST /api/search</code>。可订阅后下载的原件在文档列表中标注 <code>permission=preview</code> 和 <code>download_requires_subscription=true</code>。综合入口的 <code>GET /api/projects/{pid}/download/*</code>、<code>POST /api/projects/{pid}/knowledge-qa</code> 及资料库的 <code>GET /api/download</code>、<code>POST /api/ask</code>、<code>POST /api/compose</code> 在未开通时返回 HTTP 402 和 <code>code=subscription_required</code>。综合入口代理资料库时需加 <code>/workspace/library</code> 前缀。客户端应保留编辑状态和提问，开通后由用户重新发起。</p>
 <p>参数错误或登录名不可用返回 400。内部域、未初始化或关闭注册返回 404。每个来源 IP 在 300 秒内最多提交 5 次，超出后返回 429，按 Retry-After 提示重试。</p>
