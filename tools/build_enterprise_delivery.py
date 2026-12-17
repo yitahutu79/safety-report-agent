@@ -2,7 +2,7 @@
 
 Run with the development environment (requires Markdown):
     .venv/bin/python tools/build_enterprise_delivery.py
-No model weights, databases, runtime credentials or developer environments enter it.
+Only --with-embeddings includes a pinned public model. Never include user or index data.
 """
 from __future__ import annotations
 
@@ -117,11 +117,37 @@ def source_paths() -> list[Path]:
     return result
 
 
+# Only the verified CPU model snapshot can enter a delivery. No cache directory traversal.
+MODEL_CACHE = "models--Qdrant--bge-small-zh-v1.5"
+MODEL_FILES = {
+    "refs/main": "d96bbba2e83389b41a9df058631daa5a8b6f3fcb4444a1a8a4acfd063636f3db",
+    "files_metadata.json": "6a13b77fcc0c3e797c8df75b6dfe9cfc13f26cdbfa8f5c848bc4ce9672ce4af2",
+    "snapshots/46fbe35fd4374a00fee7de77dfddaeb6dd6a2c59/model_optimized.onnx": "1294ea4b6331115a353d81f96b85e8c8d7fdcc284453d5b2fab5b016230aad38",
+    "snapshots/46fbe35fd4374a00fee7de77dfddaeb6dd6a2c59/config.json": "9088751d39abbf86ec3d19ffca92ad62ad19075f7e59712e6c71217fa125d1d3",
+    "snapshots/46fbe35fd4374a00fee7de77dfddaeb6dd6a2c59/special_tokens_map.json": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+    "snapshots/46fbe35fd4374a00fee7de77dfddaeb6dd6a2c59/tokenizer.json": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26",
+    "snapshots/46fbe35fd4374a00fee7de77dfddaeb6dd6a2c59/tokenizer_config.json": "e6f3b96db926a37d4039995fbf5ad17de158dfb8f6343d607e4dbaad18d75f5a"
+}
+
+
+def bundle_embeddings(folder):
+    relative = Path(".enterprise/models/embeddings") / MODEL_CACHE
+    for name, digest in MODEL_FILES.items():
+        src = ROOT / relative / name
+        if not src.is_file() or hashlib.sha256(src.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"离线向量模型缺失或校验失败，已停止打包：{name}")
+        dst = folder / relative / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+    shutil.copyfile(ROOT / "third_party/bge-small-zh-LICENSE.txt", folder / relative / "LICENSE.txt")
+
+
 def main() -> None:
     cli = argparse.ArgumentParser(description="生成资料库与报告综合平台源码交付包")
     cli.add_argument("--date", type=date.fromisoformat, default=date.today())
     cli.add_argument("--all-passed", type=int)
     cli.add_argument("--enterprise-passed", type=int)
+    cli.add_argument("--with-embeddings", action="store_true", help="附带已校验的离线中文向量模型")
     args = cli.parse_args()
     results = {"all": args.all_passed, "enterprise_isolated": args.enterprise_passed}
     if any(value is not None for value in results.values()) and not all(
@@ -141,10 +167,14 @@ def main() -> None:
     if missing:
         raise ValueError("缺少交付文件：" + "、".join(sorted(missing)))
     output = ROOT / "outputs" / f"enterprise-delivery-{tag}"
-    folder = output / "企业资料库-本机开发测试版"
+    folder = output / ("安设智编-离线向量测试版" if args.with_embeddings else "企业资料库-本机开发测试版")
     if folder.exists():
         shutil.rmtree(folder)  # Only replace this script's fixed generated destination.
     folder.mkdir(parents=True)
+    model_note = "不包含模型权重。"
+    if args.with_embeddings:
+        bundle_embeddings(folder)
+        model_note = "附带 BAAI/bge-small-zh-v1.5 中文向量模型（Qdrant ONNX）。请完整保留 .enterprise/models 目录。问答大模型、OCR 和语音模型另行配置。"
     for path in paths:
         destination = folder / path.relative_to(ROOT)
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -154,7 +184,7 @@ def main() -> None:
 
 先完整解压，再双击“先读我.html”阅读。
 本包为源码、启动器、部署配置、操作截图、技术说明与测试记录。
-不是免安装应用，不是最终商用验收版；不含真实资料、运行凭据、环境或模型权重。
+不是免安装应用，不是最终商用验收版；不含真实资料、运行凭据或开发环境。{model_note}
 请先看「七项交付物」，按部署和环境手册安装报告及企业库两套环境、Office/视频/CAD工具及本地模型。
 本机只需启动一次工作台，访问 http://127.0.0.1:8765/，在登录页选择「企业内部账号」或「订阅账号」。正式环境按域分开部署。
 Mac启动器已实测。Windows脚本、Linux容器配置需在对应目标系统进一步验收。
@@ -162,7 +192,7 @@ Mac启动器已实测。Windows脚本、Linux容器配置需在对应目标系�
 没有支付商户应用，平台在线沙箱和真实收款未联调；本包不会自动上线公网。
 截图来自本机操作。视频验证使用合成样本和授权的本机视频文件，未纳入客户业务准确率验收。
 主账户凭据及加密密钥应单独保管；切勿发到GitHub或嵌入分享链接。
-第三方许可与开源复用说明位于third_party及架构文档；外部工具/模型需另行安装和遵守许可。
+第三方许可与开源复用说明位于third_party及架构文档；外部工具和未附带的模型需另行安装并遵守许可。
 ''', encoding="utf-8")
     manifest = {
         "version": f"enterprise-local-demo-{tag}", "type": "source-development-demo",

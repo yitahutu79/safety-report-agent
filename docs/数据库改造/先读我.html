@@ -177,9 +177,10 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <p>先阅读原件，确认某个问题应该对应哪些文件，再进入“检索评测”填写问题、K值并勾选全部相关文件。系统不调用写作模型，按去重后的文件结果计算Precision@K、Recall@K及MRR。分母K固定；返回不足K时空位也计入，所以Precision不一定高。</p>
 <p>这是检索评测，<strong>不是回答事实准确率</strong>。少标相关文件会影响指标。不同规模数据集、不同权限和不同问题类型应分别标注；真实答案准确性需要专业人员用来源逐项核验。</p>
 <h2 id="use-账号权限套餐">账号、权限、套餐</h2>
-<h3 id="use-暂停使用和离职回收">暂停使用和离职回收</h3>
+<h3 id="use-暂停使用离职回收与归档">暂停使用、离职回收与归档</h3>
+<p>在「账号与权限」按账号状态筛选，可同时输入姓名、登录名或部门。默认隐藏已归档记录。只有「已离职回收」账号可归档。归档保留历史项目和审计记录，不能再启用。如需复职，请在归档前选择「恢复为空账号」，重新设置密码及文件权限。</p>
 <ul>
-<li>暂时停用账号时，在「账号与权限」点击「禁用」。文件授权保留，恢复后重新登录。</li>
+<li>暂时停用账号时，在「账号与权限」点击「停用」。文件授权保留，恢复后重新登录。</li>
 <li>员工离职时，点击对应人员的「离职回收」，核对姓名和登录名再确认。系统会禁用账号、作废密码及凭据、注销会话、停用 API 密钥、清除文件授权，并将进行中的资料库任务标记为取消。项目、原件和日志保留。复职须重新设置登录并授权。</li>
 <li>部门管理员只能回收本部门普通员工的权限。部门管理员离职由主账户操作，回收后该账号降为普通员工。主账户和自己不能作为离职回收对象。</li>
 </ul>
@@ -245,7 +246,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <h2 id="use-审计运行概况与反馈">审计、运行概况与反馈</h2>
 <p><img alt="依赖状态" src="assets/overview-desktop.png" /></p>
 <p>运行概况显示真实账号、资料、访问与适配器状态。缺少Office、CAD、OCR、ASR等依赖时先解决依赖，不能反复上传期待它自动变好。</p>
-<p>超级管理员打开「审计记录」，点击「导出全部审计 CSV」。页面显示最近一万条，下载包含本域导出查询开始时的全部历史行。可按账号 ID、操作、文件 ID、时间、结果、IP 和浏览器信息筛选。账号名称取自导出时的用户表，账号 ID 为历史关联标识。导出动作会出现在下次查询中。</p>
+<p>超级管理员打开「审计记录」，点击「导出全部审计 CSV」。页面可按账号、操作和北京时间起止日组合筛选，每页 50 条。展开文件名可查看原始对象标识。显示名称取自当前目录，已删除且无法匹配的对象保留原始标识。筛选只影响页面，下载包含本域导出查询开始时的全部历史行。可按账号 ID、操作、文件 ID、时间、结果、IP 和浏览器信息筛选。账号名称取自导出时的用户表，账号 ID 为历史关联标识。导出动作会出现在下次查询中。</p>
 <p>点击「校验日志完整性」核对日志链。历史缺失的 IP 和设备信息不会倒填。设备列来自浏览器 User-Agent，不代表唯一硬件编号。日志默认保留，生产部署应配置容量告警及独立备份。</p>
 <h2 id="use-常见问题">常见问题</h2>
 <ul>
@@ -257,7 +258,10 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li><strong>证书警告</strong>：本机默认是回环开发HTTP；测试自签证书只用于明确配置CA的测试客户端，不自动信任到系统。生产由公司部署可信HTTPS。</li>
 <li><strong>备份与密钥</strong>：密钥单独保管，不能只备份数据库。密钥丢失无法恢复原文件。</li>
 </ul>
-<p>当前界面时间及每日额度按北京时间展示/结算；存储时间为UTC时间戳。macOS 双击「停止工作台.command」结束服务。Windows脚本与Linux部署配置提供给后续目标平台验证，未声称在本机验证了其他操作系统。</p></section><section id="platform"><h1 id="platform-安设智编综合平台">安设智编综合平台</h1>
+<p>当前界面时间及每日额度按北京时间展示/结算；存储时间为UTC时间戳。macOS 双击「停止工作台.command」结束服务。Windows脚本与Linux部署配置提供给后续目标平台验证，未声称在本机验证了其他操作系统。</p>
+<h2 id="use-大型-dwg-图纸查看">大型 DWG 图纸查看</h2>
+<p>在资料与知识中心点击图纸的「预览」。转换后的 DXF 达到 128 MiB 时，工作台显示单页简化总览，可通过「放大 / 还原」查看局部。首次打开需等待转换，同一版本再次打开可复用加密缓存。每次请求都会核对权限并添加水印。</p>
+<p>简化总览用于定位图幅。模型空间的线条、曲线、文字、图块和图层可见性可能与原件有差异，不用于核对尺寸或判定合规。需要审图时请使用授权 CAD 原件或设计单位导出的 PDF。</p></section><section id="platform"><h1 id="platform-安设智编综合平台">安设智编综合平台</h1>
 <p>macOS 双击根目录的「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。访问 <a href="http://127.0.0.1:8765/">本机工作台</a>。已安装报告环境和企业库环境的开发机由同一个启动器管理后台服务。</p>
 <p>登录时选择「企业内部账号」或「订阅账号」，使用对应的登录名和密码。初始化凭证只在尚未设置密码时使用。企业内部主管理员登录后，原有项目、模板、草稿和版本仍从原项目目录读取。其他账号拥有自己的报告项目目录。</p>
 <h2 id="platform-首次登录">首次登录</h2>
@@ -785,7 +789,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </tr>
 <tr>
 <td>users</td>
-<td>id、name、role、department、token_hash、password、username、expires、disabled、org_id、parent_id</td>
+<td>id、name、role、department、token_hash、password、username、expires、disabled、offboarded_at（离职回收时间）、archived_at（归档时间）、org_id、parent_id</td>
 <td>独立账号，PBKDF2密码及到期</td>
 </tr>
 <tr>
@@ -1173,7 +1177,10 @@ COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
 <p>记录两个域各自的部署版本、入口、服务用户、文件卷、证书来源、模型版本、存储备份、日志留存和恢复位置。账号和安全密钥只登记存放位置。保存环境参数时排除凭据本身。</p>
 <p>上线前检查目标 HTTPS、隔离挂载、备份恢复及实际负载。使用新部署根进行测试，保留上一交付版和可读取的同域备份，依据验收结果切换流量。</p>
 <h2 id="environment-原件访问频率">原件访问频率</h2>
-<p>可在服务启动前设置环境变量 <code>ENTERPRISE_DOWNLOADS_PER_MINUTE</code>，默认 10，允许 1 至 10000 的整数。每个资料库进程按非主账户用户编号统计最近 60 秒的原件、正文、元数据、版本对比及包含原文的法规解读读取。浏览器和 API 共用该账号的额度。水印翻页、预览授权复核仍受常规请求限流。多实例部署需在网关统一限流，进程重启会清空本机计数。</p></section><section id="api"><h1 id="api-接口-api-文档">接口 API 文档</h1>
+<p>可在服务启动前设置环境变量 <code>ENTERPRISE_DOWNLOADS_PER_MINUTE</code>，默认 10，允许 1 至 10000 的整数。每个资料库进程按非主账户用户编号统计最近 60 秒的原件、正文、元数据、版本对比及包含原文的法规解读读取。浏览器和 API 共用该账号的额度。水印翻页、预览授权复核仍受常规请求限流。多实例部署需在网关统一限流，进程重启会清空本机计数。</p>
+<h2 id="environment-离线中文向量交付">离线中文向量交付</h2>
+<p>构建机执行 python tools/build_enterprise_delivery.py --with-embeddings。仅打包通过固定 SHA-256 校验的中文向量模型及加载配置。普通源码包默认不含权重。</p>
+<p>完整解压离线向量测试版，保留隐藏目录 .enterprise/models/embeddings。两台服务器各复制一份干净模型，分别建索引。已指定 ENTERPRISE_MODELS_DIR 或 FASTEMBED_CACHE_PATH 时核对实际路径。在各库用不同的已审核文件提问，检查 mode 为 hybrid、warning 为空且命中本域文件。模型来自 <a href="https://huggingface.co/Qdrant/bge-small-zh-v1.5">Qdrant ONNX</a>，原始模型为 <a href="https://huggingface.co/BAAI/bge-small-zh-v1.5">BAAI BGE</a>。许可文本随包提供。</p></section><section id="api"><h1 id="api-接口-api-文档">接口 API 文档</h1>
 <h2 id="api-入口和鉴权">入口和鉴权</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -1212,10 +1219,6 @@ COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
 </tr>
 </thead>
 <tbody>
-<tr>
-<td>GET <code>/api/platform/login-options</code></td>
-<td>当前入口的 <code>realms</code> 数组和 <code>registration_enabled</code> 开关。</td>
-</tr>
 <tr>
 <td>POST <code>/api/register</code></td>
 <td>匿名注册，固定发往商用域。仅接收 <code>username</code> 和 <code>password</code>。成功返回 201，随后使用 <code>commercial</code> 登录。</td>
@@ -1402,6 +1405,16 @@ COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
 <td>仅本域主账户，返回最近 100 条发生变化的快照及可关联的文档修订号</td>
 </tr>
 <tr>
+<td>/api/archive-employee</td>
+<td>POST</td>
+<td>内部管理员传 id，仅可归档管理范围内已离职回收账号，归档不可撤销</td>
+</tr>
+<tr>
+<td>/api/audit?view=page</td>
+<td>GET</td>
+<td>主管理员可组合 actor、action、start、end 和 before。日期 YYYY-MM-DD 按北京时间含首尾日，每页 50 条。more 为真时用末行 id 传入 before</td>
+</tr>
+<tr>
 <td>/api/offboard</td>
 <td>POST</td>
 <td>内部域，传员工 id。返回 grants、sessions、keys、jobs 回收数量。部门管理员限本部门普通员工</td>
@@ -1563,7 +1576,52 @@ COOKIE_SECURE=1 .venv-enterprise/bin/python tools/run_platform.py \
 <td>读取当前项目问答进度及结果。仅项目问答使用，发起时向 knowledge-qa 提交 scope=project 和 question，选择模型可加 model_id。</td>
 </tr>
 </tbody>
-</table></div></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
+</table></div>
+<h2 id="api-商用-api-客户快速开始">商用 API 客户快速开始</h2>
+<p>使用服务方提供的商用 API 根地址。请勿使用浏览器工作台地址。客户在「账号设置」创建密钥，只勾选所需权限。密钥仅在创建时显示一次，有效期不超过 366 天。</p>
+<p>在解压后的项目根目录执行以下命令。替换示例域名，提示时输入密钥。macOS 可把 python 换成 python3。自动化部署可通过密钥管理服务注入 ANSHE_API_KEY。</p>
+<pre><code class="language-sh">python tools/customer_api.py https://api.example.com me
+python tools/customer_api.py https://api.example.com documents
+python tools/customer_api.py https://api.example.com search &quot;有限空间&quot;
+python tools/customer_api.py https://api.example.com ask &quot;已收录资料中有哪些监护要求？请列出出处。&quot;
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>所需权限</th>
+<th>返回或限制</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>me</td>
+<td>有效密钥</td>
+<td>当前身份</td>
+</tr>
+<tr>
+<td>documents</td>
+<td>documents</td>
+<td>可见文件目录</td>
+</tr>
+<tr>
+<td>search</td>
+<td>search</td>
+<td>results 返回匹配资料，mode 指示检索方式，warning 提示降级原因</td>
+</tr>
+<tr>
+<td>ask</td>
+<td>ask</td>
+<td>需有效订阅及内网模型</td>
+</tr>
+<tr>
+<td>预览与下载</td>
+<td>preview、download 分别授权</td>
+<td>仍需文件权限，下载原件需开通订阅</td>
+</tr>
+</tbody>
+</table></div>
+<p>manage 仅主管理员可用。密钥到期、撤销或账号停用时可能返回 HTTP 403「账号无效、已禁用或已到期」。请核对期限及账号状态，必要时新建密钥并更新调用方。HTTP 403「API凭据不包含此操作范围」表示缺少权限。HTTP 402 表示需开通订阅。HTTP 429 表示请求频繁，请暂停重试。</p></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
 <p>2026-12-12 在 macOS / Apple Silicon、Python 3.13 上分别测试了内部库和商用库。当前启动方式见<a href="#platform">综合平台使用说明</a>。当前不表示Windows/Linux生产环境或最终服务器验收完成。</p>
 <h2 id="tests-自动检查">自动检查</h2>
 <ul>
@@ -1901,7 +1959,14 @@ node --check web/enterprise.js
 <li>本机 Qwen 3.5 4B（Ollama）与临时内部库，样本来自<a href="https://www.mem.gov.cn/gk/zfxxgkpt/fdzdgknr/gz11/202305/t20230523_451578.shtml">应急管理部公开原文</a>。提问第一条的说明，精确定位 paragraph[3]，回答带文件名、第一条及原文位置。第九百九十九条无命中，未产生回答。</li>
 <li>规则测试验证引用真实 ID 仍需检查所述编号、数值、法规名及义务方向。校验不等同于语义蕴含证明。组合筛选及批量任务为自动化回归，未按客户完整语料开展准确率、召回率或零错误验收。</li>
 <li>主环境 437 项通过，独立环境 95 项通过，存在重叠。项目问答自动选择私有模型，显式公网地址被拒绝，报告写作模型设置保持原状。</li>
-</ul></section><section id="security"><h1 id="security-安全测试报告">安全测试报告</h1>
+</ul>
+<h2 id="tests-2026-12-17-windows-试用反馈复测">2026-12-17 Windows 试用反馈复测</h2>
+<p>本轮由 macOS 开发机执行。Chrome 临时实例验证停用、离职回收、归档和按操作筛选。自动化覆盖跨部门归档拒绝、归档后禁止启用、审计分页与文件名、商用密钥检索、权限不足和密钥过期。未接入真实付费账号。</p>
+<p>本地 22 MB 电气 DWG 复现缺失图块和异常样条，调整后生成 2400 × 1631 局部预览。原件保留，局部预览不证明图元完整。仍需反馈者的原图和 Windows 环境复验。</p>
+<p>在离线模式下使用交付模型快照，临时内部库导入重大事故隐患标准前三条，临时商用库导入有限空间规定前五条。两次检索均返回 hybrid，各自仅命中本域文件。使用本地摘选和测试来源凭据，未验证在线抓取或正式服务器。单文件样本不代表检索准确率。</p>
+<h3 id="tests-反馈原图复测">反馈原图复测</h3>
+<p>2026-12-17 追加验证。反馈者提供的 68,628,276 字节 DWG 转换为约 432 MiB DXF。macOS 本机提取 4,458 条文字记录（约 60 秒，未去重），原 SVG 预览约 423 秒，超过网关 180 秒等待时间。新版在临时库通过 /api/page 返回 4040 × 2958 像素的带水印简化总览，首次请求 22.94 秒，再次请求 0.21 秒，均为 HTTP 200。时间仅代表本机本次结果。企业及网关回归测试共 102 项通过。仍需 Windows 原机复测。</p>
+<p>Windows 复测时，请使用新包，确认安装 dwg2dxf，登录原账号，在资料与知识中心打开同一图纸，检查总览与放大、关闭后再次打开、无权账号拒绝访问。新建空环境时需要重新导入原图。不要覆盖已有数据目录。</p></section><section id="security"><h1 id="security-安全测试报告">安全测试报告</h1>
 <p>2026-12-12 · 代码与本机测试范围。不是第三方渗透报告、等保结论或“零漏洞”保证。</p>
 <h2 id="security-已验证边界">已验证边界</h2>
 <ul>

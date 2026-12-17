@@ -478,7 +478,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                         rows = [
                             dict(r)
                             for r in c.execute(
-                                "SELECT id,name,username,role,department,disabled,expires,plan,org_id FROM users"
+                                "SELECT id,name,username,role,department,disabled,expires,plan,org_id,offboarded_at,archived_at FROM users"
                             )
                             if u["role"] == "superadmin"
                             or (
@@ -493,6 +493,8 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                 if path == "/api/role" and post:
                     store.change_role(u, v["id"], v["role"], v.get("department", ""))
                     return self.reply({"ok": True})
+                if path == "/api/archive-employee" and post:
+                    return self.reply(store.archive_employee(u, v["id"]))
                 if path == "/api/offboard" and post:
                     return self.reply(store.offboard(u, v["id"]))
                 if path == "/api/account" and post:
@@ -694,6 +696,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                     from .enterprise_media import (
                         OFFICE,
                         office_pdf,
+                        cad_page,
                         pdf_page,
                         preview,
                         watermark as stamp,
@@ -746,7 +749,10 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                                     check_preview()
                                     store.audit(u["id"], "preview_video", f"{did}:v{number}:s{float(q.get('offset', 0))}")
                                     return self.reply(clip, kind="video/mp4", headers={"X-Document-Revision": number})
-                                image, count = preview(p, page)
+                                if ext == ".dwg":
+                                    image, count = cad_page(store, did, number, p, page)
+                                else:
+                                    image, count = preview(p, page)
                     if path == "/api/frame-text":
                         from .enterprise_media import ocr
                         text = ocr(image)
@@ -755,7 +761,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                             raise Forbidden("当前权限不允许读取画面文字")
                         store.audit(u["id"], "video_frame_text", f"{did}:v{number}:p{page}")
                         return self.reply({"text": text, "revision": number})
-                    stamped = stamp(image, watermark)
+                    stamped = stamp(image, watermark, cad=True) if Path(filename).suffix.lower() == ".dwg" else stamp(image, watermark)
                     check_preview()
                     store.audit(u["id"], "preview_original", f"{did}:v{number}:p{page}")
                     return self.reply(
@@ -938,7 +944,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                 if path == "/api/audit-verify" and not post:
                     return self.reply(store.verify_audit(u))
                 if path == "/api/audit" and not post:
-                    return self.reply(store.logs(u))
+                    return self.reply(store.audit_page(u, q) if q.get("view") == "page" else store.logs(u))
                 if path == "/api/audit-export" and not post:
                     csv = q.get("format") == "csv"
                     result = store.audit_export(

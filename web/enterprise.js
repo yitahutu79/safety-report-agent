@@ -846,28 +846,98 @@ const views = {
     state.feeds = feeds;
   },
   async users(el) {
-    const rows = await api("/api/users");
-    state.users = rows;
-    const creation = isInternal()
-      ? (state.user.role === "department_admin" ? "可管理本部门员工及本部门资料的授权。" : "创建员工或部门管理员后，请在资料管理中勾选文件并设置权限。")
-      : "自助注册后即可编制报告和浏览公开资料。付费确认后开通导出与问答，也可按授权调整期限。";
-    el.innerHTML = `<p class="scope-note">${esc(creation)}</p><div class="toolbar">${action("new-user", isInternal() ? "创建内部账号" : "创建订阅账号", "", "primary")}<p class="hint">禁用会暂停账号访问。${isInternal() ? "员工离职请选择「离职回收」，同时撤销登录凭据和文件授权。" : "恢复账号后需重新登录。"}</p></div>${table(
-      ["名称 / 登录名", "角色 / 部门", "有效期", "状态", "操作"],
-      rows.map(
-        (r) =>
-          `<tr><td>${esc(r.name)}<small>${esc(r.username || "未设置密码登录")}</small></td><td>${esc(names[r.role])}<small>${esc(r.department)}</small></td><td>${r.expires < 0 ? "—" : esc(date(r.expires))}</td><td>${r.disabled ? "已禁用" : r.expires < 0 ? "免费版" : r.expires && r.expires * 1000 <= Date.now() ? "已到期" : "正常"}</td><td><div class="actions">${isInternal() && r.role !== "superadmin" && r.id !== state.user.id ? action("offboard", "离职回收", r.id, "danger") : ""}${r.id !== state.user.id ? action("toggle-user", r.disabled ? "恢复" : "禁用", r.id, r.disabled ? "" : "danger") : ""}${action("reset-password", "设置登录", r.id)}${action("expire-user", "调整期限", r.id)}${state.user.role === "superadmin" ? action("role", "角色", r.id) : ""}</div></td></tr>`,
-      ),
-    )}`;
+    const users = state.users = await api("/api/users");
+    const phase = u => u.archived_at ? "已归档" : u.offboarded_at ? "已离职回收" : u.disabled ? "已停用" :
+      u.expires < 0 ? "免费版" : u.expires && u.expires * 1000 <= Date.now() ? "已到期" : "正常";
+    const controls = u => {
+      if (u.archived_at) return "保留项目与审计记录";
+      if (u.offboarded_at) return action("archive-employee","归档",u.id) + action("toggle-user","恢复为空账号",u.id);
+      const other = u.id !== state.user.id;
+      return [
+        other ? action("toggle-user",u.disabled ? "恢复" : "停用",u.id) : "",
+        action("reset-password","设置登录",u.id),
+        action("expire-user","调整期限",u.id),
+        other && state.user.role === "superadmin" ? action("role","角色",u.id) : "",
+        other && isInternal() && u.role !== "superadmin" ? action("offboard","离职回收",u.id,"danger") : ""
+      ].join("");
+    };
+    const options = ["未归档",...new Set(users.map(phase)),"全部账号"];
+    el.innerHTML = `<div class="toolbar">${action("new-user",isInternal() ? "创建内部账号" : "创建订阅账号","","primary")}
+      <label>账号状态<select id="account-phase">${options.map(x=>`<option>${x}</option>`).join("")}</select></label>
+      <label>查找账号<input id="account-keyword" type="search" placeholder="姓名、登录名或部门"></label></div>
+      <p class="hint">停用后可恢复。${isInternal() ? "离职回收会撤销凭据和授权。归档后只保留记录，不能再启用。" : "免费账号可编制报告，付费功能需开通订阅。"}</p><div id="account-results"></div>`;
+    const filter = $("#account-phase"), keyword = $("#account-keyword");
+    if (options.includes(state.accountPhase)) filter.value = state.accountPhase;
+    function paint() {
+      state.accountPhase = filter.value;
+      const rows = users.filter(u => (filter.value === "全部账号" || (filter.value === "未归档" ? !u.archived_at : phase(u) === filter.value))
+        && [u.name,u.username,u.department].some(v=>v?.toLowerCase().includes(keyword.value.trim().toLowerCase())));
+      $("#account-results").innerHTML = `<p>共 ${rows.length} 个账号</p>` + table(
+        ["名称 / 登录名","角色 / 部门","有效期","状态","操作"],
+        rows.map(u=>`<tr><td>${esc(u.name)}<small>${esc(u.username || "未设置登录名")}</small></td>
+          <td>${esc(names[u.role])}<small>${esc(u.department)}</small></td><td>${u.expires<0 ? "—" : esc(date(u.expires))}</td>
+          <td><span class="status ${u.disabled ? "warn" : "good"}">${phase(u)}</span>
+          ${u.offboarded_at ? `<small>回收 ${date(u.offboarded_at)}</small>` : ""}${u.archived_at ? `<small>归档 ${date(u.archived_at)}</small>` : ""}</td>
+          <td><div class="actions">${controls(u)}</div></td></tr>`));
+    }
+    filter.onchange = keyword.oninput = paint;
+    paint();
   },
   async audit(el) {
-    const rows = await api("/api/audit");
-    el.innerHTML = `<div class="toolbar">${action("export-audit", "导出全部审计 CSV", "", "primary") + action("verify-audit", "校验日志完整性")}<p class="hint">页面显示最近10000条。导出包含当前账号域内的全部历史记录。</p></div>${table(
-      ["时间", "账号", "操作", "对象", "结果", "IP / 浏览器"],
-      rows.map(
-        (r) =>
-          `<tr><td>${esc(date(r.at))}</td><td>${esc(r.account || r.actor)}<small>${esc(r.actor)}</small></td><td>${esc(r.action)}</td><td class="filename">${esc(r.target)}</td><td>${esc(r.outcome)}</td><td>${esc(r.ip)}<small>${esc(r.device)}</small></td></tr>`,
-      ),
-    )}`;
+    const labels = {
+      request:"接口请求", api_request:"密钥调用", denied:"拒绝访问", invalid_request:"无效请求", failure:"操作失败",
+      login:"账号登录", platform_login:"工作台登录", login_denied:"登录失败", logout:"退出登录", owner_setup:"首次设置",
+      login_rate_limit:"登录限流", rate_limit:"请求限流", original_rate_limit:"原件访问限流", account_update:"修改账号",
+      employee_archive:"离职归档", employee_offboard:"离职回收", password_reset:"设置密码", user_create:"创建账号",
+      role_change:"调整角色", grant:"文件授权", batch_grant:"批量授权", view_grants:"查看授权", customer_register:"客户注册",
+      customer_register_denied:"注册被拒绝",api_key_create:"创建密钥", api_key_revoke:"撤销密钥",
+      ingest:"资料入库",approve:"审核通过",preview:"预览", preview_original:"原件预览",preview_video:"视频预览",
+      download:"下载原件", files_export:"批量导出",history:"查看历史", rollback:"回滚版本",version_compare:"对比版本",
+      video_frame_text:"查看视频文字",view_catalog:"查看目录",view_metadata:"查看元数据", search:"检索资料",
+      qa_retrieve:"问答检索", qa_answer:"知识问答", reading_guide:"条款解读", retrieval_evaluation:"检索评测",
+      audit_export:"导出审计", project_view:"查看项目", project_change:"更新项目", report_export:"导出报告",
+      job_submit:"提交任务",job_cancel:"请求取消任务",job_cancelled:"任务已取消",job_completed:"任务完成",job_failed:"任务失败",job_result:"查看任务结果",
+      plan_save:"保存套餐",order_create:"创建订单",payment_confirmed:"确认付款",subscription_required:"需开通订阅",
+      feed_save:"保存法规来源",feed_check:"检查法规更新",official_repeal:"标记废止",snapshot_read:"读取快照",view_regulation_updates:"查看法规更新",
+      encrypted_backup:"加密备份",encrypted_restore:"恢复备份",category_save:"保存分类",message_create:"提交留言",message_reply:"回复留言",
+      model_config:"配置模型",notice_publish:"发布公告",organization_create:"创建组织",organization_member_create:"添加组织成员",
+      account_enable:"恢复账号",account_disable:"停用账号"
+    };
+    const filters = new URLSearchParams({view:"page"});
+    const pages = [""];
+    async function loadPage() {
+      filters.set("before", pages.at(-1));
+      const data = await api("/api/audit?" + filters);
+      if (!el.querySelector("#audit-filter")) {
+        el.innerHTML = `<form id="audit-filter" class="toolbar">
+          <label>账号<select name="actor"><option value="">全部账号</option>${data.actors.map(a=>`<option value="${esc(a.actor)}">${esc(a.account === "anonymous" ? "未登录" : [a.name,a.account].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>
+          <label>操作<select name="action"><option value="">全部操作</option>${data.actions.map(a=>`<option value="${esc(a)}">${esc(labels[a] || a)}</option>`).join("")}</select></label>
+          <label>开始日期<input type="date" name="start"></label><label>结束日期<input type="date" name="end"></label>
+          <button class="primary" type="submit">筛选</button><button type="reset">重置</button></form>
+          <div class="toolbar">${action("export-audit","导出全部审计 CSV") + action("verify-audit","校验日志完整性")}</div>
+          <p class="hint">按北京时间筛选，包含结束日。导出包含本域全部记录。文件名按当前目录显示，展开可查看原始标识。</p><div id="audit-list"></div>`;
+        const form = $("#audit-filter");
+        form.onsubmit = event => {
+          event.preventDefault();
+          const values = new FormData(form);
+          if (values.get("end") && values.get("start") > values.get("end")) return message("结束日期不能早于开始日期");
+          for (const [k,v] of values) filters.set(k,v);
+          pages.splice(1);
+          loadPage().catch(e=>message(e.message));
+        };
+        form.onreset = () => setTimeout(()=>form.requestSubmit(),0);
+      }
+      const rows = data.rows;
+      $("#audit-list").innerHTML = table(["北京时间","账号","操作","文件或对象","结果","IP / 浏览器"],rows.map(r=>{
+        const target = r.files.join("、") || r.subject;
+        return `<tr><td>${date(r.at)}</td><td>${esc(r.account==="anonymous"?"未登录":r.account)}</td>
+          <td>${esc(labels[r.action]||r.action)}</td><td class="filename">${target ? `<details><summary>${esc(target)}</summary>${esc(r.target)}</details>` : esc(r.target)}</td>
+          <td>${esc(({ok:"成功",denied:"已拦截",failed:"失败"})[r.outcome]||r.outcome)}</td><td>${esc(r.ip)}<small>${esc(r.device)}</small></td></tr>`;
+      })) + `<div class="toolbar"><button id="audit-prev" ${pages.length===1?"disabled":""}>上一页</button>第 ${pages.length} 页 · ${rows.length} 条<button id="audit-next" ${data.more?"":"disabled"}>下一页</button></div>`;
+      $("#audit-prev").onclick = () => { pages.pop(); loadPage().catch(e=>message(e.message)); };
+      $("#audit-next").onclick = () => { pages.push(rows.at(-1).id); loadPage().catch(e=>message(e.message)); };
+    }
+    await loadPage();
   },
   async billing(el) {
     const [plans, orders, sub] = await Promise.all([
@@ -1132,7 +1202,7 @@ async function showPreview(did, page = 1, play = 0) {
   const progress = document.createElement("span");
   progress.className = "preview-progress";
   progress.setAttribute("role", "status");
-  progress.textContent = play ? `正在准备 ${play} 秒视频片段…` : "正在打开…";
+  progress.textContent = play ? `正在准备 ${play} 秒视频片段…` : /\.dwg$/i.test(doc?.name || "") ? "正在生成图纸预览，大型图纸首次打开可能需要数十秒…" : "正在打开…";
   wrap.append(progress);
   wrap.setAttribute("aria-busy", "true");
   const buttons = [...controls.querySelectorAll("button:enabled")];
@@ -1604,16 +1674,27 @@ const actions = {
     }),
   offboard: async (id) => {
     const user = state.users.find(u => u.id === id);
-    if (!confirm(`确认回收 ${user.name}（${user.username || user.id}）的权限？\n账号将停用，原登录密码、凭据、会话、API 密钥及文件授权将失效。部门管理员将转为普通员工。保留项目和日志。\n若只需暂停使用，请取消并选择「禁用」。`)) return;
+    if (!confirm(`确认回收 ${user.name}（${user.username || user.id}）的权限？\n账号将停用，原登录密码、凭据、会话、API 密钥及文件授权将失效。部门管理员将转为普通员工。保留项目和日志。\n若只需暂停使用，请取消并选择「停用」。`)) return;
     const counts = await api("/api/offboard", {id});
+    state.accountPhase = "未归档";
     await render();
-    message(`账号已停用，回收文件权限 ${counts.grants} 项、登录会话 ${counts.sessions} 个、API 密钥 ${counts.keys} 个，停止资料库任务 ${counts.jobs} 项。`);
+    message(`已离职回收，撤销文件权限 ${counts.grants} 项、登录会话 ${counts.sessions} 个、API 密钥 ${counts.keys} 个，停止资料库任务 ${counts.jobs} 项。`);
+  },
+  "archive-employee": async (id) => {
+    const user = state.users.find(u => u.id === id);
+    if (!confirm("归档离职账号 " + user.name + "？归档后不能重新启用，项目和日志继续保留。")) return;
+    await api("/api/archive-employee", {id});
+    state.accountPhase = "已归档";
+    await render();
+    message("已归档，可通过账号状态筛选查看。");
   },
   "toggle-user": async (id) => {
     const u = state.users.find((u) => u.id === id);
     if (!confirm(`${u.disabled ? "恢复" : "禁用"}账号 ${u.name}？`)) return;
     await api("/api/account", { id, disabled: !u.disabled });
+    state.accountPhase = "未归档";
     await render();
+    message(u.offboarded_at ? "账号已恢复，请重新设置登录密码和文件授权。" : u.disabled ? "账号已恢复。" : "账号已停用。");
   },
   "reset-password": (id) => passwordForm(id),
   "self-password": () => passwordForm(state.user.id),

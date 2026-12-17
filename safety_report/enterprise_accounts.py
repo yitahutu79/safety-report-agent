@@ -13,6 +13,8 @@ def install_schema(store):
     with store.connect() as c:
         columns = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
         for name, definition in [
+            ("offboarded_at", "REAL NOT NULL DEFAULT 0"),
+            ("archived_at", "REAL NOT NULL DEFAULT 0"),
             ("username", "TEXT"),
             ("password", "BLOB"),
             ("org_id", "TEXT NOT NULL DEFAULT ''"),
@@ -20,6 +22,15 @@ def install_schema(store):
         ]:
             if name not in columns:
                 c.execute(f"ALTER TABLE users ADD COLUMN {name} {definition}")
+        if "offboarded_at" not in columns:
+            # A disabled flag alone cannot establish that an employee left.
+            for row in c.execute("SELECT at,target FROM audit WHERE action='employee_offboard' AND outcome='ok' ORDER BY id"):
+                try:
+                    uid = json.loads(row["target"])["user_id"]
+                except (ValueError, TypeError, KeyError):
+                    continue
+                c.execute("UPDATE users SET offboarded_at=? WHERE id=? AND disabled=1 AND password IS NULL",
+                          (row["at"], uid))
         c.executescript("""
 CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username) WHERE username IS NOT NULL;
 CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires REAL NOT NULL);
@@ -87,7 +98,8 @@ class AccountsMixin:
             raise ValueError("登录名需2—80字")
         digest = password_hash(password)
         with self.connect() as c:
-            if not c.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone():
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("SELECT 1 FROM users WHERE id=? AND offboarded_at=0", (uid,)).fetchone():
                 raise ValueError("账号不存在")
             c.execute(
                 "UPDATE users SET username=?,password=?,token_hash=? WHERE id=?",
@@ -243,7 +255,10 @@ class AccountsMixin:
             if target["role"] == "department_admin":
                 self.admin(actor)
             c.execute("""UPDATE users SET disabled=1, role='employee', password=NULL,
-                         token_hash=? WHERE id=?""", (secrets.token_hex(32), uid))
+                         offboarded_at=?, token_hash=? WHERE id=? AND offboarded_at=0""",
+                         (time.time(), secrets.token_hex(32), uid))
+            if not c.execute("SELECT changes()").fetchone()[0]:
+                raise ValueError("该员工已离职回收")
             counts = {
                 "grants": c.execute("DELETE FROM grants WHERE user_id=?", (uid,)).rowcount,
                 "sessions": c.execute("DELETE FROM sessions WHERE user_id=?", (uid,)).rowcount,
@@ -255,6 +270,20 @@ class AccountsMixin:
             }
         self.audit(actor["id"], "employee_offboard", json.dumps({"user_id": uid, **counts}))
         return counts
+
+    def archive_employee(self, actor, uid):
+        if self.realm != "internal" or uid == actor["id"]:
+            raise Forbidden("仅允许归档其他已离职员工")
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT department FROM users WHERE id=? AND role='employee' AND disabled=1 "
+                            "AND offboarded_at>0 AND archived_at=0", (uid,)).fetchone()
+            if not row:
+                raise Forbidden("仅允许归档已离职回收且未归档的员工")
+            self.admin(actor, row["department"])
+            c.execute("UPDATE users SET archived_at=? WHERE id=?", (time.time(), uid))
+        self.audit(actor["id"], "employee_archive", uid)
+        return {"ok": True}
 
     def change_role(self, u, uid, role, department=""):
         self.admin(u)
@@ -272,7 +301,8 @@ class AccountsMixin:
         if uid == u["id"]:
             raise ValueError("不能在当前会话更改自己的管理角色")
         with self.connect() as c:
-            target = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+            c.execute("BEGIN IMMEDIATE")
+            target = c.execute("SELECT * FROM users WHERE id=? AND offboarded_at=0", (uid,)).fetchone()
             if not target:
                 raise ValueError("账号不存在")
             if role == "customer" and target["expires"] <= time.time():

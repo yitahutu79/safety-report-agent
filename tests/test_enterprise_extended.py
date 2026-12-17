@@ -1497,3 +1497,97 @@ def test_supplement_only_missing_frames(tmp_path, monkeypatch):
     doc=media.supplement_project_frames(tmp_path/"v.mov",old,None,lambda _:None)
     assert len(calls)==4 and doc["chunks"][0]["id"]=="saved" and doc["video"]["frames"]==6
     assert len(old["chunks"])==1
+
+
+def test_archive_and_audit_filters(store):
+    s, admin, token = store
+    employee = s.create_user(admin, name="张三", role="employee", department="设计")
+    uid = employee["id"]
+    other = s.create_user(admin, name="李四", role="department_admin", department="运营")
+    s.set_account(admin, uid, disabled=True)
+    with pytest.raises(Forbidden):
+        s.archive_employee(admin, uid)
+    s.offboard(admin, uid)
+    with pytest.raises(Forbidden):
+        s.archive_employee(s.auth(other["token"]), uid)
+    with endpoint(s) as request:
+        assert request("/api/archive-employee", token, {"id": uid})["ok"]
+        row = next(u for u in request("/api/users", token) if u["id"] == uid)
+        assert row["disabled"] and row["archived_at"] >= row["offboarded_at"] > 0
+        did = put(s, admin)
+        s.audit(uid, "preview", did + ":v1")
+        result = request("/api/audit?view=page&action=preview&actor=" + uid + "&start=2000-01-01", token)
+        assert len(result["rows"]) == 1 and result["rows"][0]["files"] == ["技术测试.txt"]
+        assert not request("/api/audit?view=page&end=2000-01-01", token)["rows"]
+    with pytest.raises(Forbidden):
+        s.set_account(admin, uid, disabled=False)
+    with pytest.raises(Forbidden):
+        s.audit_page(s.auth(other["token"]), {})
+    for i in range(51):
+        s.audit(admin["id"], "preview", did)
+    first = s.audit_page(admin, {"action":"preview"})
+    assert first["more"] and len(first["rows"]) == 50
+    assert len(s.audit_page(admin, {"action":"preview","before":first["rows"][-1]["id"]})["rows"]) == 2
+
+
+def test_customer_api_sample(tmp_path):
+    from tools.customer_api import call
+    s = EnterpriseStore(tmp_path / "api", "commercial", b"a"*32)
+    a = s.auth(s.bootstrap()["token"])
+    customer = s.auth(s.create_user(a, name="订阅测试", role="customer", expires=time.time()+3600)["token"])
+    key = s.create_api_key(customer, "检索", ["search"], time.time()+60)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler(s)) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            assert call(base, key["token"], "me")["id"] == customer["id"]
+            assert call(base, key["token"], "search", "有限空间")["results"] == []
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                call(base, key["token"], "documents")
+            assert exc.value.code == 403
+            with s.connect() as c:
+                c.execute("UPDATE api_keys SET expires=1 WHERE id=?", (key["id"],))
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                call(base, key["token"], "me")
+            assert exc.value.code == 403
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_dwg_preview_cache_revision_and_encryption(store, tmp_path, monkeypatch):
+    from safety_report import enterprise_media as media
+    from PIL import Image
+    s, _, _ = store
+    renders = []
+
+    def draw(source, page):
+        renders.append(page)
+        return Image.new("RGB", (50, 30), "red"), 3
+
+    monkeypatch.setattr(media, "preview", draw)
+    path = tmp_path / "drawing.dwg"
+    for revision in (1, 1, 2):
+        image, count = media.cad_page(s, "drawing", revision, path, 1)
+        assert count == 3 and image.getpixel((1, 1)) == (255, 0, 0)
+    media.cad_page(s, "drawing", 2, path, 2)
+    assert renders == [1, 1, 2]
+    files = list((s.root / "preview-cache").glob("*.aesgcm"))
+    assert len(files) == 2 and all(b"\x89PNG" not in p.read_bytes() for p in files)
+
+
+@pytest.mark.parametrize("newline", [b"\r\n", b"\n"])
+def test_large_cad_overview_block_transform(newline):
+    from safety_report.enterprise_cad import render
+    from safety_report.enterprise_media import font
+    tags = [(9,"$EXTMIN"),(10,0),(20,0),(9,"$EXTMAX"),(10,4000),(20,100),
+            (0,"SECTION"),(2,"BLOCKS"),(0,"BLOCK"),(2,"A"),(10,0),(20,0),
+            (0,"LINE"),(10,0),(20,0),(11,100),(21,0),
+            (0,"INSERT"),(2,"A"),(10,0),(20,0),(0,"ENDBLK"),(0,"ENDSEC"),
+            (0,"SECTION"),(2,"ENTITIES"),(0,"INSERT"),(2,"A"),(10,100),(20,50),(0,"ENDSEC"),(0,"EOF")]
+    raw = newline.join(f"{k:3d}".encode()+newline+str(v).encode() for k,v in tags)
+    image, pages = render(raw, font)
+    assert pages == 1
+    assert image.getpixel((150, 130)) != (255, 255, 255)
+    assert image.getpixel((50, 130)) == (255, 255, 255)

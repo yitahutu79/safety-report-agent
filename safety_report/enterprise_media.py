@@ -425,14 +425,14 @@ def watermark_layer(size, label, light=False):
     return layer
 
 
-def watermark(image, label):
+def watermark(image, label, *, cad=False):
     image = image.convert("RGB")
-    image.thumbnail((2200, 3200))
+    image.thumbnail((4100, 4100) if cad else (2200, 3200))
     light = image.resize((1, 1)).convert("L").getpixel((0, 0)) < 128
     overlay = watermark_layer(image.size, label, light)
     image.paste(overlay, mask=overlay.getchannel("A"))
     buf = io.BytesIO()
-    image.save(buf, "JPEG", quality=85)
+    image.save(buf, "JPEG", quality=94 if cad else 85)
     return buf.getvalue()
 
 
@@ -478,21 +478,52 @@ def office_pdf(store, did, revision, filename):
             pdf = convert_office(source, source.parent).read_bytes()
         if not pdf.startswith(b"%PDF-"):
             raise ValueError("文档转换结果无效")
-        if len(pdf) + 28 <= _OFFICE_CACHE_BYTES:
-            try:
-                folder.mkdir(mode=0o700, exist_ok=True)
-                with tempfile.TemporaryDirectory(dir=folder) as tmp:
-                    sealed = Path(tmp) / "sealed"
-                    sealed.write_bytes(store.seal(pdf, aad))
-                    sealed.replace(target)
-                total = 0
-                for file in sorted(folder.glob("*.aesgcm"), key=lambda f: f.stat().st_mtime_ns, reverse=True):
-                    total += file.stat().st_size
-                    if total > _OFFICE_CACHE_BYTES:
-                        file.unlink(missing_ok=True)
-            except OSError:
-                pass  # A read-only or full cache must not block the current preview.
+        _save_layout(store, folder, target, aad, pdf)
         return pdf
+
+
+def _save_layout(store, folder, target, aad, payload):
+    if len(payload) + 28 <= _OFFICE_CACHE_BYTES:
+        try:
+            folder.mkdir(mode=0o700, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                sealed = Path(tmp) / "sealed"
+                sealed.write_bytes(store.seal(payload, aad))
+                sealed.replace(target)
+            total = 0
+            for file in sorted(folder.glob("*.aesgcm"), key=lambda f: f.stat().st_mtime_ns, reverse=True):
+                total += file.stat().st_size
+                if total > _OFFICE_CACHE_BYTES:
+                    file.unlink(missing_ok=True)
+        except OSError:
+            pass  # A read-only or full cache must not block the current preview.
+
+
+_cad_lock = threading.Lock()
+
+
+def cad_page(store, did, revision, source, page):
+    """Reuse the unmarked raster only within this domain and file revision."""
+    if page != 1:
+        return preview(source, page)
+    from cryptography.exceptions import InvalidTag
+    aad = f"{store.realm}:cad-raster-v1:{did}:{revision}"
+    folder = store.root / "preview-cache"
+    target = folder / (hashlib.sha256(aad.encode()).hexdigest() + ".aesgcm")
+    with _cad_lock:
+        try:
+            payload = store.open(target.read_bytes(), aad)
+            with Image.open(io.BytesIO(payload[2:])) as image:
+                return image.copy(), int.from_bytes(payload[:2], "big")
+        except (OSError, ValueError, InvalidTag):
+            pass
+        image, count = preview(source, page)
+        buf = io.BytesIO()
+        buf.write(count.to_bytes(2, "big"))
+        image.save(buf, "PNG")
+        _save_layout(store, folder, target, aad, buf.getvalue())
+        return image, count
+
 
 
 def pdf_page(source, page):
@@ -558,14 +589,35 @@ def preview(source, page=1):
             with Image.open(frame) as im:
                 return im.copy(), count
         if ext in {".dwg", ".dxf"}:
+            converted = cad_source(source, folder)
+            if ext == ".dwg" and converted.stat().st_size >= 128 * 1024**2:
+                if page != 1:
+                    raise ValueError("大型 DWG 仅提供单页简化总览")
+                from .enterprise_cad import overview
+                return overview(converted, font)
             import ezdxf
             from ezdxf.addons.drawing import RenderContext, Frontend, layout, config
             from ezdxf.addons.drawing.svg import SVGBackend
             import cairosvg
 
-            drawing = ezdxf.readfile(cad_source(source, folder))
+            drawing = ezdxf.readfile(converted)
             backend = SVGBackend()
-            Frontend(
+            missing = set()
+
+            class CadPreviewFrontend(Frontend):
+                def draw_entity(self, entity, properties):
+                    # LibreDWG may retain INSERTs whose external block definition is absent.
+                    if entity.dxftype() == "INSERT" and entity.block() is None:
+                        missing.add(entity.dxf.name)
+                        return
+                    try:
+                        super().draw_entity(entity, properties)
+                    except ValueError as exc:
+                        if "knot values required" not in str(exc):
+                            raise
+                        missing.add("异常样条 " + entity.dxftype())
+
+            CadPreviewFrontend(
                 RenderContext(drawing),
                 backend,
                 config.Configuration(background_policy=config.BackgroundPolicy.WHITE),
@@ -596,7 +648,9 @@ def preview(source, page=1):
                 root.set("height", str(h))
                 svg = ET.tostring(root, encoding="unicode")
             with Image.open(
-                io.BytesIO(cairosvg.svg2png(bytestring=svg.encode(), output_width=2000))
+                io.BytesIO(cairosvg.svg2png(bytestring=svg.encode(), **(
+                    {"output_width": 2400} if horizontal else {"output_height": 2400}
+                )))
             ) as im:
                 from PIL import ImageChops
 
@@ -613,6 +667,14 @@ def preview(source, page=1):
                             min(rgb.height, bounds[3] + 20),
                         )
                     )
+                if not bounds:
+                    raise ValueError("未能渲染有效图元，请核对外部参照或上传原图导出的 PDF")
+                if missing:
+                    note = f"局部预览 · 缺少 {len(missing)} 类图元（含 {sorted(missing)[0][:24]}），请核对原图"
+                    canvas = Image.new("RGB", (max(rgb.width, 1000), rgb.height + 48), "#fff0cc")
+                    canvas.paste(rgb, (0, 48))
+                    ImageDraw.Draw(canvas).text((12, 8), note, fill="#733500", font=font(22))
+                    rgb = canvas
                 return rgb, count
         if ext in OFFICE:
             source = convert_office(source, folder)

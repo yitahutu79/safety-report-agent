@@ -16,7 +16,6 @@
 
 | 方法和路径 | 请求与结果 |
 | --- | --- |
-| GET `/api/platform/login-options` | 当前入口的 `realms` 数组和 `registration_enabled` 开关。 |
 | POST `/api/register` | 匿名注册，固定发往商用域。仅接收 `username` 和 `password`。成功返回 201，随后使用 `commercial` 登录。 |
 | GET `/api/platform/login-options` | 返回开放的账号类型、注册开关以及待初始化的本机域列表 `setup`。 |
 | POST `/api/platform/setup` | 仅限本机直接同源访问。提交 `realm`、`username`、`password` 和启动器签发的 10 分钟有效证明 `proof`。成功后原初始化凭证失效并签发登录会话，无法重复初始化。 |
@@ -71,6 +70,8 @@
 | /api/preview-status | GET | id，返回当前 revision、text_access。无访问权限返回 403 |
 | /api/reading-guide | GET | id，公开法规的解读、行业、日期与计数。全文权限包含 scenarios、compliance_checks、mandatory_clauses、risk_prompts、emergency_matches，关联预案按本库可见性过滤。仅预览时不返回原文和快照编号。仅问答、禁止访问均拒绝 |
 | /api/updates | GET | 仅本域主账户，返回最近 100 条发生变化的快照及可关联的文档修订号 |
+| /api/archive-employee | POST | 内部管理员传 id，仅可归档管理范围内已离职回收账号，归档不可撤销 |
+| /api/audit?view=page | GET | 主管理员可组合 actor、action、start、end 和 before。日期 YYYY-MM-DD 按北京时间含首尾日，每页 50 条。more 为真时用末行 id 传入 before |
 | /api/offboard | POST | 内部域，传员工 id。返回 grants、sessions、keys、jobs 回收数量。部门管理员限本部门普通员工 |
 | /api/history、/api/compare、/api/rollback | GET/GET/POST | id；before/after；id/revision恢复成新修订 |
 | /api/metadata | GET/POST | id及来源/版本/状态/适用范围；写入形成新修订待审 |
@@ -149,3 +150,26 @@ curl --fail-with-body "$AN_SHE_API/api/search" \
 | GET /api/platform/project-file/{pid}/{fid}/page?page=1 | 带水印的 JPEG 帧，页码为整秒加 1。video?offset=0&seconds=15 返回带水印 MP4，时长选 15 或 120 秒。 |
 | POST /api/platform/project-file/{pid}/{fid}/share | 仅内部管理员。JSON 提交 sha256，服务端核对文件、账号和部门，强制内部分类。成功返回 id 和 status，重复时 duplicate 为 true。 |
 | GET /api/projects/{pid}/qa-status | 读取当前项目问答进度及结果。仅项目问答使用，发起时向 knowledge-qa 提交 scope=project 和 question，选择模型可加 model_id。 |
+
+## 商用 API 客户快速开始
+
+使用服务方提供的商用 API 根地址。请勿使用浏览器工作台地址。客户在「账号设置」创建密钥，只勾选所需权限。密钥仅在创建时显示一次，有效期不超过 366 天。
+
+在解压后的项目根目录执行以下命令。替换示例域名，提示时输入密钥。macOS 可把 python 换成 python3。自动化部署可通过密钥管理服务注入 ANSHE_API_KEY。
+
+~~~sh
+python tools/customer_api.py https://api.example.com me
+python tools/customer_api.py https://api.example.com documents
+python tools/customer_api.py https://api.example.com search "有限空间"
+python tools/customer_api.py https://api.example.com ask "已收录资料中有哪些监护要求？请列出出处。"
+~~~
+
+| 操作 | 所需权限 | 返回或限制 |
+| --- | --- | --- |
+| me | 有效密钥 | 当前身份 |
+| documents | documents | 可见文件目录 |
+| search | search | results 返回匹配资料，mode 指示检索方式，warning 提示降级原因 |
+| ask | ask | 需有效订阅及内网模型 |
+| 预览与下载 | preview、download 分别授权 | 仍需文件权限，下载原件需开通订阅 |
+
+manage 仅主管理员可用。密钥到期、撤销或账号停用时可能返回 HTTP 403「账号无效、已禁用或已到期」。请核对期限及账号状态，必要时新建密钥并更新调用方。HTTP 403「API凭据不包含此操作范围」表示缺少权限。HTTP 402 表示需开通订阅。HTTP 429 表示请求频繁，请暂停重试。

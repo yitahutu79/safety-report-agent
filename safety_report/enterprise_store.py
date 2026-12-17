@@ -362,17 +362,22 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
         if uid == u["id"] and disabled:
             raise ValueError("不能禁用自己")
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            current = c.execute("SELECT archived_at,offboarded_at FROM users WHERE id=?", (uid,)).fetchone()
+            if not current or current["archived_at"]:
+                raise Forbidden("不能修改已归档或不存在的账号")
+            if current["offboarded_at"] and (disabled is not False or expires is not None):
+                raise Forbidden("离职账号只可归档或恢复为空账号")
             if disabled is not None:
-                c.execute(
-                    "UPDATE users SET disabled=? WHERE id=?", (int(bool(disabled)), uid)
-                )
+                c.execute("UPDATE users SET disabled=?,offboarded_at=0 WHERE id=?", (int(bool(disabled)), uid))
                 if disabled:
                     c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
             if expires is not None:
                 c.execute(
                     "UPDATE users SET expires=? WHERE id=?", (float(expires), uid)
                 )
-        self.audit(u["id"], "account_update", uid)
+        action = "account_update" if disabled is None else ("account_disable" if disabled else "account_enable")
+        self.audit(u["id"], action, uid)
 
     @property
     def allowed_classifications(self):
@@ -906,6 +911,47 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                     visible.append({k: hit[k] for k in safe_keys if k in hit})
             result = visible
         return {"results": result, "mode": mode, "warning": warning}
+
+    def audit_page(self, u, filters):
+        self.admin(u)
+        where, params = ["1=1"], []
+        for field in ("action", "actor"):
+            if filters.get(field):
+                where.append(f"a.{field}=?")
+                params.append(filters[field])
+        zone = timezone(timedelta(hours=8))
+        for field, op in (("start", ">="), ("end", "<")):
+            if filters.get(field):
+                day = date.fromisoformat(filters[field])
+                where.append(f"a.at {op} ?")
+                params.append(datetime(day.year, day.month, day.day, tzinfo=zone).timestamp()
+                              + (86400 if field == "end" else 0))
+        if filters.get("start") and filters.get("end") and filters["start"] > filters["end"]:
+            raise ValueError("结束日期不能早于开始日期")
+        if filters.get("before"):
+            where.append("a.id < ?")
+            params.append(int(filters["before"]))
+        with self.connect() as c:
+            rows = [dict(r) for r in c.execute(
+                "SELECT a.*,coalesce(u.username,u.name,a.actor) AS account FROM audit a "
+                "LEFT JOIN users u ON a.actor=u.id WHERE " + " AND ".join(where) +
+                " ORDER BY a.id DESC LIMIT 51", params)]
+            actors = [dict(r) for r in c.execute(
+                "SELECT DISTINCT a.actor,coalesce(u.username,u.name,a.actor) AS account,u.name FROM audit a "
+                "LEFT JOIN users u ON u.id=a.actor ORDER BY account")]
+            actions = [r[0] for r in c.execute("SELECT DISTINCT action FROM audit ORDER BY action")]
+            ids = {key for r in rows for key in re.findall(r"\b[a-f0-9]{32}\b", r["target"])}
+            docs = {}
+            while ids:
+                batch = [ids.pop() for _ in range(min(400, len(ids)))]
+                docs.update(c.execute("SELECT id,name FROM documents WHERE id IN (" +
+                                      ",".join("?" for _ in batch) + ")", batch))
+        names = {a["actor"]: a["account"] for a in actors}
+        for r in rows:
+            keys = re.findall(r"\b[a-f0-9]{32}\b", r["target"])
+            r["files"] = list(dict.fromkeys(docs[key] for key in keys if key in docs))
+            r["subject"] = next((names[k] for k in keys if k in names), "")
+        return {"rows": rows[:50], "more": len(rows) > 50, "actors": actors, "actions": actions}
 
     def logs(self, u):
         self.admin(u)
