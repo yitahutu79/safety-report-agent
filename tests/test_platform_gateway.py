@@ -395,3 +395,28 @@ def test_local_retry_without_lockout(gateway):
         assert request(port, 'POST', '/api/login', json.dumps(dict(username='local-admin', password='wrong')))[0] == 401
     assert request(port, 'POST', '/api/login', json.dumps(dict(username='local-admin', password='abcdef')))[0] == 200
     assert not platform.login_attempts.get('127.0.0.1')
+
+
+@pytest.mark.parametrize('realm,other', [('commercial', 'internal'), ('internal', 'commercial')])
+def test_test_router_does_not_grant_other_realm(tmp_path, monkeypatch, realm, other):
+    monkeypatch.setenv('ANSHE_TEST_ROUTER', '1')
+    p = Platform(home=tmp_path / 'kb', legacy_data=tmp_path / 'reports', realm=realm)
+    with PlatformHTTPServer(('127.0.0.1', 0), make_handler(p)) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        port = server.server_port
+        try:
+            assert set(p.stores) == {realm}
+            assert request(port, 'GET', '/api/platform/login-options')[2]['realms'] == ['internal', 'commercial']
+            status, headers, _ = request(port, 'POST', '/api/login?realm=' + realm,
+                                         json.dumps(dict(realm=realm, credential=admin_token(p, realm))))
+            assert status == 200
+            cookie = headers['Set-Cookie'].split(';')[0]
+            assert cookie.startswith('anshe_platform_session=' + realm + '_')
+            assert request(port, 'GET', '/api/platform/me', Cookie=cookie)[2]['realm'] == realm
+            changed = cookie.replace('=' + realm + '_', '=' + other + '_')
+            assert request(port, 'GET', '/api/platform/me', Cookie=changed)[0] == 401
+        finally:
+            server.shutdown()
+            thread.join()
+            p.close()

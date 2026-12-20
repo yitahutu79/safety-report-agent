@@ -111,7 +111,16 @@ def local_completion(url, model):
     return complete
 
 
-def handler(store, model_url="", model="", jobs=None, gateway=None):
+def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None):
+    from .enterprise_payments import manual_codes
+    codes = manual_codes() if store.realm == "commercial" else {}
+    channels = list(codes)
+    if gateway:
+        channels.append("alipay")
+    if wechat:
+        channels.append("wechat")
+    payment_status = {"payments_configured": bool(channels), "payment_channels": channels,
+                      "alipay_sandbox": bool(getattr(gateway, "sandbox", False))}
     limiter = {}
     ip_limit = int(os.environ.get("ENTERPRISE_IP_REQUESTS_PER_MINUTE", "240"))
     if not 1 <= ip_limit <= 10000:
@@ -177,7 +186,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
         def do_POST(self):
             self.run_request(True)
 
-        def read_body(self, form=False, limit=None):
+        def read_body(self, form=False, limit=None, binary=False):
             if self.headers.get("Transfer-Encoding"):
                 raise ValueError("不接受分块请求")
             origin = self.headers.get("Origin")
@@ -194,6 +203,8 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("请求体不完整")
+            if binary:
+                return raw
             if form:
                 pairs = parse_qs(
                     raw.decode(), keep_blank_values=True, strict_parsing=True
@@ -311,6 +322,11 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                             device=self.headers.get("User-Agent", ""),
                         )
                         raise
+                if path == "/api/payment/wechat/notify" and post:
+                    if store.realm != "commercial" or not wechat:
+                        raise Forbidden("微信支付未启用")
+                    wechat.notify(store, self.headers, self.read_body(limit=64000, binary=True))
+                    return self.reply({"code": "SUCCESS", "message": "成功"})
                 if path == "/api/payment/notify" and post:
                     if store.realm != "commercial" or gateway is None:
                         raise Forbidden("支付服务未启用")
@@ -323,7 +339,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                     "/api/plans",
                     "/api/orders",
                     "/api/subscription",
-                    "/api/checkout",
+                    "/api/checkout", "/api/payment/report", "/api/payment/status",
                     "/api/logout",
                 }
                 u = store.auth(token, allow_expired=path in billing_paths)
@@ -442,7 +458,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                     if u["role"] == "customer" and not store.workspace_access(u):
                         return self.reply({
                             "realm": store.realm, "role": u["role"], "billing_only": True,
-                            "payments_configured": gateway is not None,
+                            **payment_status,
                         })
                     from .enterprise_media import capabilities
 
@@ -454,7 +470,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                             "free_tier": store.free_customer(u),
                             "local_model_configured": bool(model_url and model),
                             "capabilities": capabilities(),
-                            "payments_configured": gateway is not None,
+                            **payment_status,
                             "release": "企业资料库开发版 · 待真实样本与生产验收",
                         }
                     )
@@ -967,13 +983,22 @@ def handler(store, model_url="", model="", jobs=None, gateway=None):
                         if post
                         else store.orders(u)
                     )
+                if path == "/api/payment/report" and post:
+                    return self.reply(store.report_transfer(u, v["id"], v["note"]))
+                if path == "/api/payment/review" and post:
+                    return self.reply(store.review_transfer(u, v))
+                if path == "/api/payment/status" and not post:
+                    order = store.get_order(u, q["id"])
+                    return self.reply({"status": order["status"], "expires": order["expires"]})
                 if path == "/api/checkout" and post:
-                    if gateway is None:
-                        raise ValueError("管理员尚未配置支付商户，未收款、未开通")
-                    order = store.get_order(u, v["id"])
-                    if order["status"] != "pending" or order["expires"] <= time.time():
-                        raise ValueError("订单已支付或超时")
-                    return self.reply({"url": gateway.checkout(order)})
+                    channel = v.get("channel", "alipay")
+                    if channel not in channels:
+                        raise ValueError("该支付渠道未启用")
+                    order = store.bind_checkout(u, v["id"], channel)
+                    if channel == "alipay":
+                        return self.reply({"url": gateway.checkout(order)})
+                    image = wechat.checkout(order) if channel == "wechat" else codes[channel]
+                    return self.reply(image, kind="image/png")
                 return self.reply({"error": "接口不存在"}, 404)
             except Forbidden as e:
                 store.audit(
@@ -1048,6 +1073,8 @@ def main():
         model = config["model"]
     if url:
         private_model_url(url)
+    from .enterprise_payments import NativePay
+    wechat = NativePay() if a.realm == "commercial" and os.getenv("WX_MCH_ID") else None
     gateway = None
     if a.realm == "commercial" and os.environ.get("ALIPAY_APP_ID"):
         from .enterprise_billing import AlipayGateway
@@ -1080,7 +1107,7 @@ def main():
         f"独立{a.realm}服务 {'https' if a.tls_cert else 'http'}://{a.bind}:{a.port}；不是原报告Demo服务"
     )
     server = ThreadingHTTPServer(
-        (a.bind, a.port), handler(store, url, model, jobs, gateway)
+        (a.bind, a.port), handler(store, url, model, jobs, gateway, wechat)
     )
     if bool(a.tls_cert) != bool(a.tls_key):
         p.error("HTTPS必须同时配置证书和私钥")

@@ -1,6 +1,6 @@
 """Technical fixtures; these are not claimed as real business acceptance samples."""
 
-import base64, hashlib, json, threading, time, urllib.request, urllib.error
+import base64, hashlib, json, secrets, threading, time, urllib.request, urllib.error
 from contextlib import contextmanager
 from pathlib import Path
 import pytest
@@ -1591,3 +1591,110 @@ def test_large_cad_overview_block_transform(newline):
     assert pages == 1
     assert image.getpixel((150, 130)) != (255, 255, 255)
     assert image.getpixel((50, 130)) == (255, 255, 255)
+
+
+def test_manual_checkout_and_admin_review(tmp_path, monkeypatch):
+    from PIL import Image
+    qr = tmp_path / "test.png"
+    Image.new("RGB", (20, 20)).save(qr)
+    monkeypatch.setenv("MANUAL_WECHAT_QR_FILE", str(qr))
+    s, admin, customer = commercial(tmp_path)
+    t = customer["token"]
+    u = s.auth(t)
+    order = s.order(u, "basic", "monthly")
+    oid = order["id"]
+    with endpoint(s) as request:
+        assert request("/api/status", t)["payment_channels"] == ["manual_wechat"]
+        assert request("/api/checkout", t, {"channel":"manual_wechat", "id":oid}).startswith(b"\x89PNG")
+        request("/api/payment/report", t, {"id":oid, "note":"12:30 尾号1234"})
+        assert request("/api/payment/status?id=" + oid, t)["status"] == "review"
+        values = dict(id=oid, decision="approve", trade_no="TX00001234", amount_cents=5000)
+        with pytest.raises(urllib.error.HTTPError):
+            request("/api/payment/review", t, values)
+        with pytest.raises(Forbidden):
+            s.review_transfer(admin, dict(values, amount_cents=1))
+        assert not s.subscription(u)
+        s.review_transfer(admin, values)
+        assert s.review_transfer(admin, values)["duplicate"]
+        assert request("/api/payment/status?id=" + oid, t)["status"] == "paid"
+        expiry = s.subscription(u)["expires"]
+        second = s.order(u, "basic", "monthly")["id"]
+        s.bind_checkout(u, second, "manual_wechat")
+        s.report_transfer(u, second, "流水1234")
+        with pytest.raises(ValueError):
+            s.review_transfer(admin, dict(values, id=second))
+        s.review_transfer(admin, dict(id=second, decision="reject", reason="重复流水"))
+        assert s.subscription(u)["expires"] == expiry
+
+
+def test_native_payment(tmp_path):
+    from safety_report.enterprise_payments import NativePay
+    from unittest.mock import Mock
+    s, admin, customer = commercial(tmp_path)
+    u = s.auth(customer["token"])
+    order = s.order(u, "basic", "monthly")
+    g = NativePay.__new__(NativePay)
+    g.client = Mock()
+    g.app, g.merchant, g.key_id = "app", "merchant", "key"
+    g.client.pay.return_value = 200, '{"code_url":"weixin://wxpay/bizpayurl?pr=test"}'
+    with endpoint(s, wechat=g) as request:
+        assert request("/api/checkout", customer["token"], {"id":order["id"], "channel":"wechat"}).startswith(b"\x89PNG")
+    headers = {"Wechatpay-Serial":"key", "Wechatpay-Timestamp":str(int(time.time()))}
+    g.client.callback.return_value = None
+    with pytest.raises(Forbidden):
+        g.notify(s, headers, b"bad")
+    detail = dict(trade_state="SUCCESS", trade_type="NATIVE", appid="app", mchid="merchant",
+                  amount=dict(total=1, currency="CNY"), out_trade_no=order["id"], transaction_id="12345678")
+    g.client.callback.return_value = {"event_type":"TRANSACTION.SUCCESS", "resource":detail}
+    with pytest.raises(Forbidden):
+        g.notify(s, headers, b"test")
+    assert not s.subscription(u)
+    detail["amount"]["total"] = 5000
+    assert g.notify(s, headers, b"test")["paid"]
+    assert g.notify(s, headers, b"test")["duplicate"]
+
+
+def test_wechat_signed_http_callback(tmp_path, monkeypatch):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from safety_report.enterprise_payments import NativePay
+
+    s, _, customer = commercial(tmp_path)
+    u = s.auth(customer["token"])
+    order = s.order(u, "basic", "monthly")
+    s.bind_checkout(u, order["id"], "wechat")
+    _, key = gateway(tmp_path)
+    secret = secrets.token_bytes(16).hex().encode()
+    (tmp_path / "v3").write_bytes(secret)
+    for k, v in dict(APP_ID="wx-test", MCH_ID="1000", PUBLIC_KEY_ID="PUB_KEY_ID_TEST",
+                     PRIVATE_KEY_FILE=tmp_path / "private.pem", CERT_SERIAL="1234",
+                     PUBLIC_KEY_FILE=tmp_path / "public.pem", API_V3_KEY_FILE=tmp_path / "v3",
+                     NOTIFY_URL="https://test.invalid/api/payment/wechat/notify").items():
+        monkeypatch.setenv("WX_" + k, str(v))
+    g = NativePay()
+    detail = dict(trade_state="SUCCESS", trade_type="NATIVE", appid="wx-test", mchid="1000",
+                  amount=dict(total=5000, currency="CNY"), out_trade_no=order["id"], transaction_id="12345678")
+    nonce = secrets.token_hex(6)
+    encrypted = AESGCM(secret).encrypt(nonce.encode(), json.dumps(detail).encode(), b"transaction")
+    event = dict(event_type="TRANSACTION.SUCCESS", resource_type="encrypt-resource",
+                 resource=dict(algorithm="AEAD_AES_256_GCM", nonce=nonce, associated_data="transaction",
+                               ciphertext=base64.b64encode(encrypted).decode()))
+    body = json.dumps(event)
+    now = str(int(time.time()))
+    sig = key.sign(f"{now}\n{nonce}\n{body}\n".encode(), padding.PKCS1v15(), hashes.SHA256())
+    headers = {"Wechatpay-Signature":base64.b64encode(sig).decode(), "Wechatpay-Nonce":nonce,
+               "Wechatpay-Timestamp":now, "Wechatpay-Serial":"PUB_KEY_ID_TEST",
+               "Wechatpay-Signature-Type":"WECHATPAY2-SHA256-RSA2048", "Content-Type":"application/json"}
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler(s, wechat=g)) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/api/payment/wechat/notify"
+            with pytest.raises(urllib.error.HTTPError):
+                urllib.request.urlopen(urllib.request.Request(url, (body+" ").encode(), headers))
+            assert not s.subscription(u)
+            with urllib.request.urlopen(urllib.request.Request(url, body.encode(), headers)) as response:
+                assert json.load(response)["code"] == "SUCCESS"
+            assert s.subscription(u)
+        finally:
+            server.shutdown()
+            thread.join()

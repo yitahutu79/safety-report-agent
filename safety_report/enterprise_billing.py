@@ -26,6 +26,10 @@ def install_billing(store):
 CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,period TEXT NOT NULL,amount_cents INTEGER NOT NULL,days INTEGER NOT NULL,entitlements TEXT NOT NULL,status TEXT NOT NULL,trade_no TEXT UNIQUE,created REAL NOT NULL,paid_at REAL,expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS subscriptions(user_id TEXT PRIMARY KEY,plan_id TEXT NOT NULL,expires REAL NOT NULL,entitlements TEXT NOT NULL);
 """)
+        columns = {r["name"] for r in c.execute("PRAGMA table_info(orders)")}
+        for field in ("channel", "payment_note", "review_note", "reviewer"):
+            if field not in columns:
+                c.execute(f"ALTER TABLE orders ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
         c.execute(
             "INSERT OR IGNORE INTO plans(id,name,price_cents,days,annual_price_cents,entitlements) VALUES('basic','基础版',5000,30,50000,?)",
             (
@@ -267,7 +271,7 @@ class BillingMixin:
         now = time.time()
         with self.connect() as c:
             q = (
-                "SELECT * FROM orders ORDER BY created DESC LIMIT 200"
+                "SELECT * FROM orders ORDER BY (status='review') DESC, created DESC LIMIT 200"
                 if u["role"] == "superadmin"
                 else "SELECT * FROM orders WHERE user_id=? ORDER BY created DESC LIMIT 200"
             )
@@ -296,14 +300,76 @@ class BillingMixin:
         trade = params.get("trade_no", "")
         if not trade or len(trade) > 100:
             raise ValueError("支付流水无效")
+        return self.settle(oid, trade, int(amount), "alipay")
+
+    def bind_checkout(self, u, oid, channel):
+        if (self.realm != "commercial" or u["role"] != "customer" or u.get("parent_id")
+                or u.get("_scopes") is not None):
+            raise Forbidden("仅订阅主账号可付款")
+        with self.connect() as c:
+            result = c.execute("""UPDATE orders SET channel=? WHERE id=? AND user_id=?
+                AND status='pending' AND expires>? AND (channel='' OR channel=?)""",
+                (channel, oid, u["id"], time.time(), channel))
+            if not result.rowcount:
+                raise ValueError("订单不可支付、已超时或已选择其他渠道，请核对订单")
+        return self.get_order(u, oid)
+
+    def report_transfer(self, u, oid, note):
+        if (self.realm != "commercial" or u["role"] != "customer" or u.get("parent_id")
+                or u.get("_scopes") is not None):
+            raise Forbidden("仅订阅主账号可提交付款信息")
+        if not isinstance(note, str) or not 4 <= len(note.strip()) <= 100:
+            raise ValueError("请填写付款时间和流水尾号")
+        with self.connect() as c:
+            result = c.execute("""UPDATE orders SET status='review',payment_note=?
+                WHERE id=? AND user_id=? AND channel IN ('manual_wechat','manual_alipay')
+                AND status='pending' AND expires>?""", (note.strip(), oid, u["id"], time.time()))
+            if not result.rowcount:
+                raise ValueError("无法提交，请刷新订单。超时已付款请联系管理员核账")
+        self.audit(u["id"], "transfer_submit", oid)
+        return {"ok": True}
+
+    def review_transfer(self, u, values):
+        if self.realm != "commercial" or u["role"] != "superadmin" or u.get("_scopes") is not None:
+            raise Forbidden("仅商用主管理员可核账")
+        oid = values["id"]
+        order = self.get_order(u, oid)
+        if order["channel"] not in ("manual_wechat", "manual_alipay"):
+            raise Forbidden("仅允许核对人工收款订单")
+        if values["decision"] == "reject":
+            reason = str(values.get("reason") or "").strip()
+            if not 1 <= len(reason) <= 120:
+                raise ValueError("请填写退回原因")
+            with self.connect() as c:
+                if not c.execute("""UPDATE orders SET status='rejected',review_note=?,reviewer=?
+                    WHERE id=? AND status='review'""", (reason, u["id"], oid)).rowcount:
+                    raise ValueError("订单未在待核账状态")
+            self.audit(u["id"], "transfer_reject", oid)
+            return {"ok": True}
+        trade = values.get("trade_no")
+        if (values["decision"] != "approve" or not isinstance(trade, str)
+                or not trade.isascii() or not trade.isalnum() or not 8 <= len(trade) <= 64
+                or type(values.get("amount_cents")) is not int):
+            raise ValueError("请填写到账金额与收款方完整交易流水号")
+        return self.settle(oid, trade.upper(), values["amount_cents"], order["channel"], u["id"])
+
+    def settle(self, oid, trade, amount, channel, reviewer=""):
+        if self.realm != "commercial":
+            raise Forbidden("内部库禁止收款")
         with self.lock, self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
             r = c.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
-            if not r or int(amount) != r["amount_cents"]:
-                raise Forbidden("订单或金额不匹配")
+            if not r or amount != r["amount_cents"] or (r["channel"] or "alipay") != channel:
+                raise Forbidden("订单、渠道或金额不匹配")
             if r["status"] == "paid":
                 if r["trade_no"] != trade:
                     raise Forbidden("重复订单流水冲突")
                 return {"accepted": True, "paid": True, "duplicate": True}
+            if r["status"] != ("review" if reviewer else "pending"):
+                raise ValueError("订单状态已变化，请刷新")
+            if c.execute("SELECT 1 FROM orders WHERE trade_no=?", (trade,)).fetchone():
+                raise ValueError("流水已用于其他订单，请核账")
+            c.execute("UPDATE orders SET channel=?,reviewer=? WHERE id=?", (channel, reviewer, oid))
             existing = c.execute(
                 "SELECT expires FROM subscriptions WHERE user_id=?", (r["user_id"],)
             ).fetchone()
@@ -323,7 +389,7 @@ class BillingMixin:
                 "UPDATE users SET expires=?,plan=? WHERE id=?",
                 (expires, r["plan_id"], r["user_id"]),
             )
-        self.audit(r["user_id"], "payment_confirmed", oid)
+        self.audit(reviewer or r["user_id"], "payment_confirmed", oid)
         return {"accepted": True, "paid": True}
 
     def subscription(self, u):

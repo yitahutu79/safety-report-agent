@@ -211,7 +211,7 @@
     if(credential)payload.credential=q('#platform-credential').value.trim();
     else Object.assign(payload,{username:q('#platform-username').value.trim(),password:q('#password').value});
     try {
-      const response=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const response=await fetch('/api/login?realm='+payload.realm,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const result=await response.json();if(!response.ok)throw Error(result.error);
       q('#password').value='';q('#platform-credential').value='';
       await refreshAccount();if(me.report_access)await init();

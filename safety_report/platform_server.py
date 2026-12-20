@@ -238,7 +238,9 @@ class Platform:
         except (Forbidden, ValueError):
             store.audit('anonymous', 'login_denied', realm, outcome='denied', ip=ip, device=device)
             raise Forbidden('登录失败，请核对账号类型、登录名和密码；首次使用可填写该账号类型的初始化凭证')
-        sid = secrets.token_urlsafe(36)
+        # The test reverse proxy uses the prefix only for routing. The complete
+        # opaque session must still exist in this service's own session store.
+        sid = realm + '_' + secrets.token_urlsafe(36)
         with self.lock:
             attempts = self.login_attempts.get(ip, [])
             if local:
@@ -330,6 +332,12 @@ class Platform:
             if os.name == 'nt':
                 runtime = self.root / '.venv-enterprise/Scripts/python.exe'
             env = {**os.environ, 'ENTERPRISE_TRUSTED_PROXY': '127.0.0.1'}
+            if (realm == 'commercial' and self.runtime_mode == 'local'
+                    and self.home.resolve() == (ROOT / '.enterprise').resolve()):
+                for name in ('alipay', 'wechat'):
+                    image = Path.home() / '.anshe-payments' / (name + '.jpg')
+                    if image.is_file():
+                        env.setdefault(f'MANUAL_{name.upper()}_QR_FILE', str(image))
             command = [str(runtime), '-m', 'safety_report.enterprise_server', '--realm', realm,
                 '--data', str(self.home/realm/'data'), '--key-file', str(self.home/realm/'keys/storage.key'), '--port', str(port)]
             process = self.spawn(command, env)
@@ -352,6 +360,9 @@ class Platform:
             runtime = self.root / ('.venv/Scripts/python.exe' if os.name == 'nt' else '.venv/bin/python')
             env = {**os.environ, 'SAFETY_PLATFORM_BRIDGE': self.base_url, 'SAFETY_PLATFORM_WORKER': secret}
             env['SAFETY_PLATFORM_PRIVATE_MODEL'] = '1' if self.runtime_mode != 'local' else '0'
+            for name in list(env):
+                if name.startswith(('ALIPAY_', 'WX_', 'MANUAL_WECHAT_', 'MANUAL_ALIPAY_')):
+                    env.pop(name)
             for name in ('APP_PASSWORD', 'APP_HOST', 'APP_PORT', 'DATA_DIR'):
                 env.pop(name, None)
             if key != ('internal', self.owners.get('internal')):
@@ -551,7 +562,7 @@ def make_handler(platform):
                     return self.reply((platform.root/'web'/path[1:]).read_bytes(), mime='text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
                 if path == '/api/platform/login-options' and self.command == 'GET':
                     commercial = platform.stores.get('commercial')
-                    return self.reply({'realms': list(platform.stores), 'setup': platform.pending_setup(),
+                    return self.reply({'realms': ['internal','commercial'] if os.environ.get('ANSHE_TEST_ROUTER')=='1' else list(platform.stores), 'setup': platform.pending_setup(),
                                        'registration_enabled': bool(commercial and commercial.registration_enabled())})
                 if path == '/api/register' and self.command == 'POST':
                     commercial = platform.stores.get('commercial')
@@ -577,12 +588,19 @@ def make_handler(platform):
                     store = platform.stores[entry["realm"]]
                     with store.request_context(*entry.get("origin", (self.remote_ip(), "report-worker"))):
                         return self.reply(platform.evidence(entry, self.input_json(16_000)))
-                if path == '/api/payment/notify' and self.command=='POST':
+                if path in ('/api/payment/notify', '/api/payment/wechat/notify') and self.command=='POST':
                     if 'commercial' not in platform.stores:
                         return self.reply({'error': '支付接口仅在商用域启用'}, 404)
+                    extra = {'X-Forwarded-For': self.remote_ip()}
+                    if path == '/api/payment/wechat/notify':
+                        for key in ('Wechatpay-Serial','Wechatpay-Signature','Wechatpay-Timestamp',
+                                    'Wechatpay-Nonce','Wechatpay-Signature-Type'):
+                            if key in self.headers:
+                                if len(self.headers.get_all(key)) != 1:
+                                    raise ValueError('重复支付通知头')
+                                extra[key] = self.headers[key]
                     body = self.body(64_000)
-                    return self.proxy(platform.library('commercial'), self.path, body,
-                                      {'X-Forwarded-For': self.remote_ip()})
+                    return self.proxy(platform.library('commercial'), path, body, extra)
                 is_library = path.startswith('/workspace/library/')
                 is_static = self.command=='GET' and not path.startswith(('/api/','/workspace/'))
                 if is_static:

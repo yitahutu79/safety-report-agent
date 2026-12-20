@@ -53,7 +53,7 @@ const names = {
   repealed: "已废止",
   superseded: "已被替代",
   revised: "已修订",
-  pending: "待支付",
+  pending: "待支付", review: "待核账", rejected: "已退回",
   paid: "已支付",
   expired: "已到期",
 };
@@ -897,7 +897,7 @@ const views = {
       qa_retrieve:"问答检索", qa_answer:"知识问答", reading_guide:"条款解读", retrieval_evaluation:"检索评测",
       audit_export:"导出审计", project_view:"查看项目", project_change:"更新项目", report_export:"导出报告",
       job_submit:"提交任务",job_cancel:"请求取消任务",job_cancelled:"任务已取消",job_completed:"任务完成",job_failed:"任务失败",job_result:"查看任务结果",
-      plan_save:"保存套餐",order_create:"创建订单",payment_confirmed:"确认付款",subscription_required:"需开通订阅",
+      plan_save:"保存套餐",order_create:"创建订单",transfer_submit:"提交付款说明",transfer_reject:"退回核账",payment_confirmed:"确认付款",subscription_required:"需开通订阅",
       feed_save:"保存法规来源",feed_check:"检查法规更新",official_repeal:"标记废止",snapshot_read:"读取快照",view_regulation_updates:"查看法规更新",
       encrypted_backup:"加密备份",encrypted_restore:"恢复备份",category_save:"保存分类",message_create:"提交留言",message_reply:"回复留言",
       model_config:"配置模型",notice_publish:"发布公告",organization_create:"创建组织",organization_member_create:"添加组织成员",
@@ -946,6 +946,7 @@ const views = {
       api("/api/subscription"),
     ]);
     state.plans = plans;
+    state.orders = orders;
     const admin = state.user.role === "superadmin";
     const member = Boolean(state.user.parent_id);
     const name = plans.find((p) => p.id === sub?.plan_id)?.name || sub?.plan_id;
@@ -956,7 +957,7 @@ const views = {
       ? `${member ? "企业主账号套餐" : "订阅套餐"}：${esc(name)}，到期：${esc(date(sub.expires))}`
       : admin ? "在此管理上架套餐和客户订单。" : "管理员授权期限：" + esc(date(state.user.expires));
     const refresh = state.status.billing_only || state.status.free_tier ? action("refresh-subscription", "刷新开通状态") : "";
-    el.innerHTML = `<section class="panel"><h2>订阅状态</h2><p>${summary}</p><p class="hint">${state.status.payments_configured ? "价格以创建订单时的套餐快照为准，付款确认后开通。" : "当前为测试模式，创建订单不会扣款。需要试用请联系管理员开通。"}${member ? " 购买和续费由企业主账号办理。" : ""}</p>${refresh}</section><div class="toolbar">${admin ? action("new-plan", "新增套餐", "", "primary") : ""}</div>${!admin && !plans.length ? empty("暂无上架套餐", "请联系管理员了解开通方式。") : table(
+    el.innerHTML = `<section class="panel"><h2>订阅状态</h2><p>${summary}</p><p class="hint">${state.status.payments_configured ? "付款确认后开通。可用方式 · " + state.status.payment_channels.map(ch => paymentNames()[ch]).join(" / ") : "当前为测试模式，创建订单不会扣款。需要试用请联系管理员开通。"}${member ? " 购买和续费由企业主账号办理。" : ""}</p>${refresh}</section><div class="toolbar">${admin ? action("new-plan", "新增套餐", "", "primary") : ""}</div>${!admin && !plans.length ? empty("暂无上架套餐", "请联系管理员了解开通方式。") : table(
       ["套餐", "月付 / 年付", "权限额度", "操作"],
       plans.map((p) => {
         const buying = admin ? action("edit-plan", "编辑", p.id) : member ? "" :
@@ -965,10 +966,10 @@ const views = {
         return `<tr><td>${esc(p.name)}${admin ? `<small>${p.active ? "已上架" : "已下架"}</small>` : ""}</td><td>${price(p.price_cents)} / ${price(p.annual_price_cents)}</td><td>每日问答 ${esc(p.entitlements.daily_questions ?? 0)} 次 / 下载 ${esc(p.entitlements.daily_downloads ?? 0)} 次<small>席位 ${esc(p.entitlements.seats ?? 1)}</small></td><td><div class="actions">${buying}</div></td></tr>`;
       }),
     )}<section class="panel"><h2>订单记录</h2>${table(
-      ["订单", "金额", "状态", "创建时间", "支付时间", "操作"],
+      ["订单", "金额", "渠道", "状态", "创建时间", "支付时间", "操作"],
       orders.map(
         (o) =>
-          `<tr><td>${esc(o.id)}${admin ? `<small>账号 ${esc(o.user_id)}</small>` : ""}</td><td>¥${(o.amount_cents / 100).toFixed(2)}</td><td>${status(o.payment_deadline_passed ? "expired" : o.status)}</td><td>${esc(date(o.created))}</td><td>${o.paid_at ? esc(date(o.paid_at)) : "—"}</td><td>${state.status.payments_configured && o.status === "pending" && !o.payment_deadline_passed && o.user_id === state.user.id ? action("checkout", "前往支付", o.id) : ""}</td></tr>`,
+          `<tr><td>${esc(o.id)}${admin ? `<small>账号 ${esc(o.user_id)}</small>` : ""}</td><td>¥${(o.amount_cents / 100).toFixed(2)}</td><td>${paymentNames()[o.channel] || "—"}</td><td>${status(o.payment_deadline_passed ? "expired" : o.status)}</td><td>${esc(date(o.created))}</td><td>${o.paid_at ? esc(date(o.paid_at)) : "—"}</td><td>${orderAction(o,admin)}</td></tr>`,
       ),
     )}</section>`;
   },
@@ -1868,16 +1869,11 @@ const actions = {
       window.parent.postMessage({type: "anshe-subscription-activated"}, location.origin);
     else message("账号已开通，您可以使用已授权的资料。");
   },
-  checkout: async (id) => {
-    const r = await api("/api/checkout", { id });
-    const url = new URL(r.url);
-    if (
-      !["openapi.alipay.com", "openapi.alipaydev.com"].includes(url.hostname) ||
-      url.protocol !== "https:"
-    )
-      throw Error("支付地址校验失败");
-    window.open(url.href, "_blank", "noopener");
-  },
+  checkout: checkoutOptions,
+  "pay-channel": payChannel,
+  "review-transfer": reviewTransfer,
+  "reject-transfer": id => form("退回核账",label("客户可见的原因",input("reason","text","","required maxlength=120"),true),
+    f => api("/api/payment/review",{id,decision:"reject",reason:f.get("reason")}),"确认退回"),
   notice: () =>
     form(
       "发布公告",
@@ -2158,14 +2154,104 @@ async function planForm(plan) {
       }),
   );
 }
+function paymentNames() {
+  return {
+    manual_wechat: "微信收款码 · 人工核账",
+    manual_alipay: "支付宝收款码 · 人工核账",
+    wechat: "微信扫码 · 自动确认",
+    alipay: state.status.alipay_sandbox ? "支付宝沙箱 · 仅测试" : "支付宝 · 自动确认",
+  };
+}
+
+function orderAction(o, admin) {
+  if (o.status === "review") return admin
+    ? action("review-transfer", "核对到账", o.id, "primary") : "等待管理员核账，请勿重复付款";
+  if (o.status === "rejected") return esc(o.review_note);
+  if (o.status === "paid") return admin ? esc(o.trade_no) : "已确认";
+  if (o.payment_deadline_passed) return "已付款请联系管理员";
+  return !admin && state.status.payments_configured && o.user_id === state.user.id
+    ? action("checkout", "前往支付", o.id, "primary") : "—";
+}
+
+function checkoutOptions(id) {
+  const o = state.orders.find(row => row.id === id);
+  const options = state.status.payment_channels.filter(ch => !o.channel || o.channel === ch);
+  modal("选择支付方式", `<section class="pay-box"><strong>¥${(o.amount_cents/100).toFixed(2)}</strong>
+    <p>订单 ${esc(id)} · ${o.period === "monthly" ? "月付" : "年付"}</p>
+    <p>请在 ${esc(date(o.expires))} 前支付。选择后此订单将绑定该渠道。</p>
+    ${options.map(ch => action("pay-channel", paymentNames()[ch], ch + ":" + id)).join("") ||
+      "原渠道已停用，请联系管理员"}</section>`);
+}
+
+async function payChannel(value) {
+  const [channel, id] = value.split(":");
+  const o = state.orders.find(row => row.id === id);
+  const manual = channel.startsWith("manual_");
+  const result = await api("/api/checkout", {id, channel}, channel !== "alipay");
+  o.channel = channel;
+  let body;
+  if (channel === "alipay") {
+    const url = new URL(result.url);
+    if (!["openapi.alipay.com","openapi.alipaydev.com","openapi-sandbox.dl.alipaydev.com"].includes(url.hostname)
+        || url.protocol !== "https:") throw Error("支付地址校验失败");
+    body = `<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">打开支付宝收银台 ↗</a>`;
+  } else {
+    const src = URL.createObjectURL(result.blob);
+    $("#detail").addEventListener("close", () => URL.revokeObjectURL(src), {once:true});
+    body = `<img src="${src}" alt="请使用对应支付应用扫码" width="240">`;
+  }
+  const info = `<section class="pay-box"><strong>¥${(o.amount_cents/100).toFixed(2)}</strong>
+    <p>订单 ${esc(id)}</p>${body}<p>截止 ${esc(date(o.expires))}</p></section>`;
+  if (manual) {
+    form(paymentNames()[channel], info +
+      label("请核对收款人及金额，转账备注订单号。付款后填写付款时间和流水尾号，切勿填写密码。", input("note","text","","required minlength=4 maxlength=100"),true)
+      + '<p class="full">提交后等待人工核账。已付款请勿再次扫码。</p>',
+      f => api("/api/payment/report", {id, note:f.get("note")}), "已付款，提交核账");
+    return;
+  }
+  modal(paymentNames()[channel], info + '<p id="pay-progress">正在等待支付平台确认，请勿重复付款。</p>');
+  const progress = $("#pay-progress");
+  const poll = async () => {
+    if (!progress.isConnected || !$("#detail").open) return;
+    try {
+      const row = await api("/api/payment/status?id=" + encodeURIComponent(id));
+      if (!progress.isConnected || !$("#detail").open) return;
+      if (row.status === "paid") {
+        $("#detail").close();
+        await actions["refresh-subscription"]();
+        return;
+      }
+      if (Date.now() >= row.expires*1000) {
+        $("#detail-content").textContent = "订单支付时间已结束，已付款请刷新订单或联系管理员。";
+        return;
+      }
+      setTimeout(poll, 4000);
+    } catch {
+      progress.textContent = "暂时无法取得付款结果，请刷新订单核对。";
+    }
+  };
+  setTimeout(poll, 4000);
+}
+
+function reviewTransfer(id) {
+  const o = state.orders.find(row => row.id === id);
+  form("核对实际到账", `<section class="full"><b>${paymentNames()[o.channel]} · ¥${(o.amount_cents/100).toFixed(2)}</b>
+    <p>订单 ${esc(id)}</p><p>客户说明 · ${esc(o.payment_note)}</p>
+    <p>请登录收款方账单核对订单备注、时间和流水，不能只凭客户说明开通。</p></section>` +
+    label("实际到账金额（元）",input("amount","number","","min=0.01 step=0.01 required")) +
+    label("收款方完整交易流水号",input("trade","text","","required minlength=8 maxlength=64")) +
+    action("reject-transfer","未核实，退回",id),
+    f => api("/api/payment/review",{id,decision:"approve",trade_no:f.get("trade").trim(),
+      amount_cents:Math.round(Number(f.get("amount"))*100)}), "确认到账并开通");
+}
+
 async function buy(id, period) {
-  await api("/api/orders", { plan_id: id, period });
+  const order = await api("/api/orders", { plan_id: id, period });
   const plans = $("#detail[open] #subscription-plans");
   if (plans) await views.billing(plans);
   else await render();
-  message(state.status.payments_configured
-    ? "订单已创建，点击“前往支付”。付款确认后开通订阅。"
-    : "测试订单已创建。当前未配置收款，订阅尚未开通。");
+  if (state.status.payments_configured) return checkoutOptions(order.id);
+  message("测试订单已创建。当前未配置收款，订阅尚未开通。");
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-action]");
