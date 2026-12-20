@@ -983,15 +983,35 @@ header > button {
 .knowledge-reading small {display:block;color:var(--muted);}
 .answer .qa-citation {display:block; color:var(--muted); font-size:13px; margin-top:6px; line-height:1.6; overflow-wrap:anywhere;}
 
-.pay-box {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: .75rem;
-  justify-items: center;
-  text-align: center;
-  overflow-wrap: anywhere;
+#detail:has(.cashier) { width:min(620px,95vw); padding:clamp(16px,4vw,30px); border-radius:20px; }
+.cashier { color:var(--ink); }
+.cashier header,.cashier footer,.pay-reference {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cashier header {background:var(--soft);padding:18px 20px;border-radius:12px;}
+.cashier header span,.cashier footer span,.cashier p,.pay-reference,.pay-options small {color:var(--muted);font-size:13px;}
+.cashier header strong,.cashier time {display:block;font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.3}
+.cashier header small {font-size:20px;margin-right:4px;}
+.cashier time {font-size:25px;color:var(--accent);text-align:right;}
+.cashier .urgent,#transfer-note small {color:var(--danger);}
+.pay-reference {justify-content:flex-start;margin:12px 0 20px;overflow-wrap:anywhere}
+.pay-reference button {margin-left:auto;border:0;color:var(--accent);min-height:32px;padding:4px 8px;}
+.pay-options {display:grid;gap:10px;}
+.pay-options button {display:flex;align-items:center;gap:14px;text-align:left;padding:14px;border-radius:12px;font-size:16px;}
+.pay-options button:hover {border-color:var(--accent);background:var(--soft)}
+.pay-options small {display:block;font-weight:400;margin-top:3px;}
+.pay-options b {margin-left:auto;font-size:22px;color:var(--muted)}
+.pay-brand {background:#1466d6;color:white;border-radius:11px;width:42px;height:42px;display:grid;place-items:center;font-size:21px;font-weight:bold;}
+.pay-brand.wx {background:#07844a;}
+.cashier h3 {margin:0 0 12px;}
+.cashier footer {border-top:1px solid var(--line);padding-top:16px;margin-top:20px;}
+.cashier footer button {color:var(--danger);}
+.pay-scan {display:grid;grid-template-columns:1fr 1.15fr;align-items:center;gap:18px;}
+.pay-scan img {width:100%;max-height:345px;object-fit:contain;}
+#transfer-note button {width:100%;margin-top:14px;}
+@media(max-width:560px){
+ .pay-scan {grid-template-columns:1fr;gap:10px}
+ .pay-scan img {max-height:280px;}
+ .cashier header {padding:12px;}
+ .cashier header strong {font-size:26px;}
+ .pay-reference code {font-size:11px;}
 }
-.pay-box strong { font-size: 2rem; font-variant-numeric: tabular-nums; }
-.pay-box p { margin: 0; }
-.pay-box img { max-width: 100%; max-height: 310px; object-fit: contain; }
-.pay-box button { width: min(100%, 320px); min-height: 44px; }
+.pay-options + p {margin-top:14px;}

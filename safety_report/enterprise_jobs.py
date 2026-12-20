@@ -486,6 +486,10 @@ class Jobs:
 
     def schedule(self):
         while not self.stop.wait(30):
+            try:
+                self.store.expire_orders()
+            except Exception:
+                logging.exception("订单超时处理失败，下次巡检重试")
             with self.store.connect() as c:
                 admin = c.execute(
                     "SELECT * FROM users WHERE role='superadmin' AND disabled=0 LIMIT 1"

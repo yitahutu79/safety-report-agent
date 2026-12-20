@@ -339,7 +339,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     "/api/plans",
                     "/api/orders",
                     "/api/subscription",
-                    "/api/checkout", "/api/payment/report", "/api/payment/status",
+                    "/api/checkout", "/api/payment/cancel", "/api/payment/report", "/api/payment/status",
                     "/api/logout",
                 }
                 u = store.auth(token, allow_expired=path in billing_paths)
@@ -983,13 +983,15 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                         if post
                         else store.orders(u)
                     )
+                if path == "/api/payment/cancel" and post:
+                    return self.reply(store.cancel_order(u, v["id"]))
                 if path == "/api/payment/report" and post:
                     return self.reply(store.report_transfer(u, v["id"], v["note"]))
                 if path == "/api/payment/review" and post:
                     return self.reply(store.review_transfer(u, v))
                 if path == "/api/payment/status" and not post:
                     order = store.get_order(u, q["id"])
-                    return self.reply({"status": order["status"], "expires": order["expires"]})
+                    return self.reply({"status": order["status"], "expires": order["expires"], "server_time": time.time()})
                 if path == "/api/checkout" and post:
                     channel = v.get("channel", "alipay")
                     if channel not in channels:

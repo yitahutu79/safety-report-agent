@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS subscriptions(user_id TEXT PRIMARY KEY,plan_id TEXT N
         for field in ("channel", "payment_note", "review_note", "reviewer"):
             if field not in columns:
                 c.execute(f"ALTER TABLE orders ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
+        c.execute("CREATE INDEX IF NOT EXISTS orders_expiry ON orders(expires) WHERE status='pending'")
         c.execute(
             "INSERT OR IGNORE INTO plans(id,name,price_cents,days,annual_price_cents,entitlements) VALUES('basic','基础版',5000,30,50000,?)",
             (
@@ -104,7 +105,10 @@ class AlipayGateway:
         model.total_amount = f"{Decimal(order['amount_cents']) / 100:.2f}"
         model.subject = "安全生产法规知识库订阅"
         model.product_code = "FAST_INSTANT_TRADE_PAY"
-        model.timeout_express = "30m"
+        from datetime import datetime, timezone, timedelta
+        model.time_expire = datetime.fromtimestamp(
+            order["expires"], timezone(timedelta(hours=8))
+        ).strftime("%Y-%m-%d %H:%M:%S")
         request = AlipayTradePagePayRequest(biz_model=model)
         request.notify_url = self.notify_url
         return DefaultAlipayClient(alipay_client_config=config).page_execute(
@@ -260,7 +264,29 @@ class BillingMixin:
         self.audit(u["id"], "order_create", oid)
         return self.get_order(u, oid)
 
+    def expire_orders(self):
+        if self.realm != "commercial":
+            return
+        with self.connect() as c:
+            c.execute("UPDATE orders SET status='timed_out' WHERE status='pending' AND expires<=?",
+                      (time.time(),))
+
+    def cancel_order(self, u, oid):
+        if (self.realm != "commercial" or u["role"] != "customer" or u.get("parent_id")
+                or u.get("_scopes") is not None):
+            raise Forbidden("仅订阅主账号可以取消自己的付款")
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            result = c.execute("""UPDATE orders SET status='voided'
+                WHERE id=? AND user_id=? AND status='pending' AND expires>?""",
+                (oid, u["id"], time.time()))
+            if result.rowcount != 1:
+                raise ValueError("仅可取消本人未超时的待支付订单，请刷新订单状态")
+        self.audit(u["id"], "order_cancel", oid)
+        return {"status": "voided"}
+
     def get_order(self, u, oid):
+        self.expire_orders()
         with self.connect() as c:
             r = c.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
         if not r or (r["user_id"] != u["id"] and u["role"] != "superadmin"):
@@ -268,6 +294,7 @@ class BillingMixin:
         return dict(r)
 
     def orders(self, u):
+        self.expire_orders()
         now = time.time()
         with self.connect() as c:
             q = (
@@ -278,8 +305,8 @@ class BillingMixin:
             return [
                 {
                     **dict(r),
-                    "payment_deadline_passed": r["status"] == "pending"
-                    and r["expires"] <= now,
+                    "payment_deadline_passed": r["status"] == "timed_out",
+                    "server_time": now,
                 }
                 for r in c.execute(q, () if u["role"] == "superadmin" else (u["id"],))
             ]
@@ -365,6 +392,8 @@ class BillingMixin:
                 if r["trade_no"] != trade:
                     raise Forbidden("重复订单流水冲突")
                 return {"accepted": True, "paid": True, "duplicate": True}
+            if not reviewer and (r["status"] in ("voided", "timed_out") or r["expires"] <= time.time()):
+                raise ValueError("订单已取消或超时，到账需人工核对")
             if r["status"] != ("review" if reviewer else "pending"):
                 raise ValueError("订单状态已变化，请刷新")
             if c.execute("SELECT 1 FROM orders WHERE trade_no=?", (trade,)).fetchone():

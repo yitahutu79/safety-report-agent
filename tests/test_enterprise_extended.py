@@ -1698,3 +1698,32 @@ def test_wechat_signed_http_callback(tmp_path, monkeypatch):
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_cancel_and_expire_only_unpaid_orders(tmp_path, monkeypatch):
+    s, admin, customer = commercial(tmp_path)
+    u = s.auth(customer["token"])
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    manual, unpaid, submitted = [s.order(u,"basic","monthly")["id"] for _ in range(3)]
+    for oid in (manual, unpaid, submitted):
+        s.bind_checkout(u, oid, "manual_wechat")
+    s.report_transfer(u, submitted, "12:20 尾号1111")
+    with pytest.raises(ValueError):
+        s.cancel_order(dict(u,id="not-owner"), manual)
+    s.cancel_order(u, manual)
+    with pytest.raises(ValueError):
+        s.report_transfer(u, manual, "12:20 尾号1111")
+    with pytest.raises(ValueError):
+        s.cancel_order(u, submitted)
+    now += 1799
+    assert s.get_order(u, unpaid)["status"] == "pending"
+    now += 1
+    s.expire_orders()
+    assert s.get_order(u, manual)["status"] == "voided"
+    assert s.get_order(u, unpaid)["status"] == "timed_out"
+    assert s.get_order(u, submitted)["status"] == "review"
+    with pytest.raises(ValueError):
+        s.bind_checkout(u, unpaid, "manual_wechat")
+    s.review_transfer(admin,dict(id=submitted, decision="approve", trade_no="ABCD1234", amount_cents=5000))
+    assert s.get_order(u, submitted)["status"] == "paid"

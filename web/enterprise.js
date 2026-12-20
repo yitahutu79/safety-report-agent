@@ -53,7 +53,7 @@ const names = {
   repealed: "已废止",
   superseded: "已被替代",
   revised: "已修订",
-  pending: "待支付", review: "待核账", rejected: "已退回",
+  pending: "待支付", voided: "已取消", timed_out: "超时已取消", review: "待核账", rejected: "已退回",
   paid: "已支付",
   expired: "已到期",
 };
@@ -947,6 +947,7 @@ const views = {
     ]);
     state.plans = plans;
     state.orders = orders;
+    for (const o of orders) o.deadline = Date.now() + (o.expires-o.server_time)*1000;
     const admin = state.user.role === "superadmin";
     const member = Boolean(state.user.parent_id);
     const name = plans.find((p) => p.id === sub?.plan_id)?.name || sub?.plan_id;
@@ -969,7 +970,7 @@ const views = {
       ["订单", "金额", "渠道", "状态", "创建时间", "支付时间", "操作"],
       orders.map(
         (o) =>
-          `<tr><td>${esc(o.id)}${admin ? `<small>账号 ${esc(o.user_id)}</small>` : ""}</td><td>¥${(o.amount_cents / 100).toFixed(2)}</td><td>${paymentNames()[o.channel] || "—"}</td><td>${status(o.payment_deadline_passed ? "expired" : o.status)}</td><td>${esc(date(o.created))}</td><td>${o.paid_at ? esc(date(o.paid_at)) : "—"}</td><td>${orderAction(o,admin)}</td></tr>`,
+          `<tr><td>${esc(o.id)}${admin ? `<small>账号 ${esc(o.user_id)}</small>` : ""}</td><td>¥${(o.amount_cents / 100).toFixed(2)}</td><td>${paymentNames()[o.channel] || "—"}</td><td>${status(o.status)}</td><td>${esc(date(o.created))}</td><td>${o.paid_at ? esc(date(o.paid_at)) : "—"}</td><td>${orderAction(o,admin)}</td></tr>`,
       ),
     )}</section>`;
   },
@@ -1870,6 +1871,8 @@ const actions = {
     else message("账号已开通，您可以使用已授权的资料。");
   },
   checkout: checkoutOptions,
+  "cancel-payment": cancelPayment,
+  "copy-order": async (id, button) => { await navigator.clipboard.writeText(id); button.textContent="已复制"; },
   "pay-channel": payChannel,
   "review-transfer": reviewTransfer,
   "reject-transfer": id => form("退回核账",label("客户可见的原因",input("reason","text","","required maxlength=120"),true),
@@ -2168,27 +2171,91 @@ function orderAction(o, admin) {
     ? action("review-transfer", "核对到账", o.id, "primary") : "等待管理员核账，请勿重复付款";
   if (o.status === "rejected") return esc(o.review_note);
   if (o.status === "paid") return admin ? esc(o.trade_no) : "已确认";
-  if (o.payment_deadline_passed) return "已付款请联系管理员";
-  return !admin && state.status.payments_configured && o.user_id === state.user.id
-    ? action("checkout", "前往支付", o.id, "primary") : "—";
+  if (o.status !== "pending") return "—";
+  if (admin || o.user_id !== state.user.id) return esc(date(o.expires)) + " 前支付";
+  return '<div class="actions">' + (state.status.payments_configured ? action("checkout", "去付款", o.id, "primary") : "")
+    + action("cancel-payment", "取消付款", o.id) + "</div>";
+}
+
+async function cancelPayment(id) {
+  if (!confirm("确定取消这笔订单？取消后需重新下单。若已转账，请返回提交核账，取消不会退款。")) return;
+  await api("/api/payment/cancel", {id});
+  $("#detail").close();
+  await render();
+  message("已取消付款");
+}
+
+function cashier(o, content) {
+  const plan = state.plans.find(p => p.id === o.plan_id);
+  modal("订单支付", `<section class="cashier">
+    <header><div><span>${esc(plan?.name || o.plan_id)} · ${o.period === "monthly" ? "月付" : "年付"}</span>
+    <strong><small>¥</small>${(o.amount_cents/100).toFixed(2)}</strong></div>
+    <div class="pay-clock"><span>剩余支付时间</span><time>--:--</time></div></header>
+    <div class="pay-reference">订单号 <code>${esc(o.id)}</code>${action("copy-order","复制",o.id)}</div>
+    ${content}
+    <footer>${action("cancel-payment","取消付款",o.id)}<span>下单后 30 分钟未完成将自动取消</span></footer>
+  </section>`);
+  const box = $(".cashier");
+  const clock = box.querySelector("time");
+  const active = () => box.isConnected && $("#detail").open;
+  const tick = () => {
+    if (!active()) return;
+    const left = Math.max(0, Math.ceil((o.deadline - Date.now()) / 1000));
+    clock.textContent = [Math.floor(left/60),left%60].map(x=>String(x).padStart(2,"0")).join(":");
+    clock.classList.toggle("urgent",left<=120);
+    if (left) setTimeout(tick,500);
+    else {
+      box.querySelectorAll("img,a,form,button").forEach(node=>node.hidden=true);
+      clearTimeout(pollTimer);
+      check();
+    }
+  };
+  let pollTimer;
+  async function check() {
+    try {
+      const row = await api("/api/payment/status?id="+o.id);
+      if (!active()) return;
+      if (row.status === "paid") {
+        $("#detail").close();
+        await actions["refresh-subscription"]();
+        return;
+      }
+      if (row.status !== "pending") {
+        box.innerHTML = `<h3>${esc(names[row.status])}</h3><p>如已付款，请联系管理员核对订单 ${esc(o.id)}，请勿重复支付。</p>${action("close","返回订单")}`;
+        await render();
+        return;
+      }
+      o.deadline = Date.now() + (row.expires-row.server_time)*1000;
+    } catch {
+      if (active()) clock.textContent = "待刷新";
+    }
+    if (active()) pollTimer = setTimeout(check,5000);
+  }
+  tick();
+  if (o.deadline > Date.now()) pollTimer = setTimeout(check,5000);
 }
 
 function checkoutOptions(id) {
   const o = state.orders.find(row => row.id === id);
   const options = state.status.payment_channels.filter(ch => !o.channel || o.channel === ch);
-  modal("选择支付方式", `<section class="pay-box"><strong>¥${(o.amount_cents/100).toFixed(2)}</strong>
-    <p>订单 ${esc(id)} · ${o.period === "monthly" ? "月付" : "年付"}</p>
-    <p>请在 ${esc(date(o.expires))} 前支付。选择后此订单将绑定该渠道。</p>
-    ${options.map(ch => action("pay-channel", paymentNames()[ch], ch + ":" + id)).join("") ||
-      "原渠道已停用，请联系管理员"}</section>`);
+  if (o.channel && options.length) return payChannel(o.channel+":"+id);
+  cashier(o, `<h3>选择付款方式</h3><div class="pay-options">${options.map(ch=>{
+    const wx = ch.endsWith("wechat");
+    return `<button type="button" data-action="pay-channel" data-id="${ch}:${id}">
+      <span class="pay-brand ${wx?"wx":"ali"}">${wx?"微":"支"}</span>
+      <span>${wx?"微信支付":"支付宝"}<small>${ch.startsWith("manual")?"扫码转账 · 管理员核账后开通":ch==="alipay" && state.status.alipay_sandbox?"沙箱测试":"到账后自动开通"}</small></span>
+      <b aria-hidden="true">›</b></button>`;
+  }).join("") || "该渠道已停用，请联系管理员"}</div><p>选定后不可换渠道。关闭窗口可稍后继续付款。</p>`);
 }
 
 async function payChannel(value) {
-  const [channel, id] = value.split(":");
+  const [channel,id] = value.split(":");
   const o = state.orders.find(row => row.id === id);
   const manual = channel.startsWith("manual_");
+  const previous = $(".cashier");
   const result = await api("/api/checkout", {id, channel}, channel !== "alipay");
   o.channel = channel;
+  if (previous && (!previous.isConnected || !$("#detail").open || !previous.querySelector("time"))) return;
   let body;
   if (channel === "alipay") {
     const url = new URL(result.url);
@@ -2198,39 +2265,27 @@ async function payChannel(value) {
   } else {
     const src = URL.createObjectURL(result.blob);
     $("#detail").addEventListener("close", () => URL.revokeObjectURL(src), {once:true});
-    body = `<img src="${src}" alt="请使用对应支付应用扫码" width="240">`;
+    body = `<img src="${src}" alt="付款二维码">`;
   }
-  const info = `<section class="pay-box"><strong>¥${(o.amount_cents/100).toFixed(2)}</strong>
-    <p>订单 ${esc(id)}</p>${body}<p>截止 ${esc(date(o.expires))}</p></section>`;
-  if (manual) {
-    form(paymentNames()[channel], info +
-      label("请核对收款人及金额，转账备注订单号。付款后填写付款时间和流水尾号，切勿填写密码。", input("note","text","","required minlength=4 maxlength=100"),true)
-      + '<p class="full">提交后等待人工核账。已付款请勿再次扫码。</p>',
-      f => api("/api/payment/report", {id, note:f.get("note")}), "已付款，提交核账");
-    return;
-  }
-  modal(paymentNames()[channel], info + '<p id="pay-progress">正在等待支付平台确认，请勿重复付款。</p>');
-  const progress = $("#pay-progress");
-  const poll = async () => {
-    if (!progress.isConnected || !$("#detail").open) return;
+  cashier(o, `<div class="pay-scan"><div>${body}</div><div><h3>${paymentNames()[channel]}</h3>${manual ?
+    `<p>核对收款人和金额，转账时备注订单号。付款后请在倒计时结束前提交核账。</p>
+    <form id="transfer-note"><label>付款时间与流水尾号<input name="note" placeholder="例如 14:30，尾号 1234" minlength="4" maxlength="100" required></label>
+    <button class="primary">已付款，提交核账</button><small role="alert"></small></form>` :
+    "<p>等待支付平台确认，请勿重复付款。</p>"}</div></div>`);
+  if (manual) $("#transfer-note").onsubmit = async e => {
+    e.preventDefault();
+    const form = e.target;
+    form.querySelector("button").disabled = true;
     try {
-      const row = await api("/api/payment/status?id=" + encodeURIComponent(id));
-      if (!progress.isConnected || !$("#detail").open) return;
-      if (row.status === "paid") {
-        $("#detail").close();
-        await actions["refresh-subscription"]();
-        return;
-      }
-      if (Date.now() >= row.expires*1000) {
-        $("#detail-content").textContent = "订单支付时间已结束，已付款请刷新订单或联系管理员。";
-        return;
-      }
-      setTimeout(poll, 4000);
-    } catch {
-      progress.textContent = "暂时无法取得付款结果，请刷新订单核对。";
+      await api("/api/payment/report", {id,note:form.elements.note.value});
+      $("#detail").close();
+      await render();
+      message("已提交，等待管理员核账，请勿重复付款");
+    } catch (err) {
+      form.querySelector("small").textContent = err.message;
+      form.querySelector("button").disabled = false;
     }
   };
-  setTimeout(poll, 4000);
 }
 
 function reviewTransfer(id) {
