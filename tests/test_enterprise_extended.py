@@ -1606,7 +1606,7 @@ def test_manual_checkout_and_admin_review(tmp_path, monkeypatch):
     with endpoint(s) as request:
         assert request("/api/status", t)["payment_channels"] == ["manual_wechat"]
         assert request("/api/checkout", t, {"channel":"manual_wechat", "id":oid}).startswith(b"\x89PNG")
-        request("/api/payment/report", t, {"id":oid, "note":"12:30 尾号1234"})
+        request("/api/payment/report", t, {"id":oid})
         assert request("/api/payment/status?id=" + oid, t)["status"] == "review"
         values = dict(id=oid, decision="approve", trade_no="TX00001234", amount_cents=5000)
         with pytest.raises(urllib.error.HTTPError):
@@ -1727,3 +1727,17 @@ def test_cancel_and_expire_only_unpaid_orders(tmp_path, monkeypatch):
         s.bind_checkout(u, unpaid, "manual_wechat")
     s.review_transfer(admin,dict(id=submitted, decision="approve", trade_no="ABCD1234", amount_cents=5000))
     assert s.get_order(u, submitted)["status"] == "paid"
+
+
+def test_manual_checkout_without_customer_form(tmp_path):
+    store, admin, customer = commercial(tmp_path)
+    user = store.auth(customer["token"])
+    oid = store.order(user, "basic", "monthly")["id"]
+    store.bind_checkout(user, oid, "manual_alipay")
+    assert not store.subscription(user)
+    approval = dict(id=oid, decision="approve", trade_no="ALIPAY001", amount_cents=5000)
+    with pytest.raises(Forbidden):
+        store.review_transfer(user, approval)
+    assert store.review_transfer(admin, approval)["paid"]
+    assert store.review_transfer(admin, approval)["duplicate"]
+    assert store.subscription(user)

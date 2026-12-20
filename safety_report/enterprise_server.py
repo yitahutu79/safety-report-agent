@@ -986,7 +986,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                 if path == "/api/payment/cancel" and post:
                     return self.reply(store.cancel_order(u, v["id"]))
                 if path == "/api/payment/report" and post:
-                    return self.reply(store.report_transfer(u, v["id"], v["note"]))
+                    return self.reply(store.report_transfer(u, v["id"], v.get("note", "")))
                 if path == "/api/payment/review" and post:
                     return self.reply(store.review_transfer(u, v))
                 if path == "/api/payment/status" and not post:

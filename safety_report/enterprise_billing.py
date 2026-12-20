@@ -341,12 +341,12 @@ class BillingMixin:
                 raise ValueError("订单不可支付、已超时或已选择其他渠道，请核对订单")
         return self.get_order(u, oid)
 
-    def report_transfer(self, u, oid, note):
+    def report_transfer(self, u, oid, note=""):
         if (self.realm != "commercial" or u["role"] != "customer" or u.get("parent_id")
                 or u.get("_scopes") is not None):
             raise Forbidden("仅订阅主账号可提交付款信息")
-        if not isinstance(note, str) or not 4 <= len(note.strip()) <= 100:
-            raise ValueError("请填写付款时间和流水尾号")
+        if not isinstance(note, str) or len(note.strip()) > 100:
+            raise ValueError("付款说明过长")
         with self.connect() as c:
             result = c.execute("""UPDATE orders SET status='review',payment_note=?
                 WHERE id=? AND user_id=? AND channel IN ('manual_wechat','manual_alipay')
@@ -394,7 +394,9 @@ class BillingMixin:
                 return {"accepted": True, "paid": True, "duplicate": True}
             if not reviewer and (r["status"] in ("voided", "timed_out") or r["expires"] <= time.time()):
                 raise ValueError("订单已取消或超时，到账需人工核对")
-            if r["status"] != ("review" if reviewer else "pending"):
+            if r["status"] == "pending" and reviewer and r["expires"] <= time.time():
+                raise ValueError("订单已超时，请单独核对账单")
+            if r["status"] not in (("pending", "review") if reviewer else ("pending",)):
                 raise ValueError("订单状态已变化，请刷新")
             if c.execute("SELECT 1 FROM orders WHERE trade_no=?", (trade,)).fetchone():
                 raise ValueError("流水已用于其他订单，请核账")

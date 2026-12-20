@@ -2172,13 +2172,14 @@ function orderAction(o, admin) {
   if (o.status === "rejected") return esc(o.review_note);
   if (o.status === "paid") return admin ? esc(o.trade_no) : "已确认";
   if (o.status !== "pending") return "—";
+  if (admin && o.channel.startsWith("manual_")) return action("review-transfer", "核对到账", o.id);
   if (admin || o.user_id !== state.user.id) return esc(date(o.expires)) + " 前支付";
   return '<div class="actions">' + (state.status.payments_configured ? action("checkout", "去付款", o.id, "primary") : "")
     + action("cancel-payment", "取消付款", o.id) + "</div>";
 }
 
 async function cancelPayment(id) {
-  if (!confirm("确定取消这笔订单？取消后需重新下单。若已转账，请返回提交核账，取消不会退款。")) return;
+  if (!confirm("确定取消这笔订单？取消后需重新下单。若已转账，请勿取消，取消不会退款。")) return;
   await api("/api/payment/cancel", {id});
   $("#detail").close();
   await render();
@@ -2193,7 +2194,7 @@ function cashier(o, content) {
     <div class="pay-clock"><span>剩余支付时间</span><time>--:--</time></div></header>
     <div class="pay-reference">订单号 <code>${esc(o.id)}</code>${action("copy-order","复制",o.id)}</div>
     ${content}
-    <footer>${action("cancel-payment","取消付款",o.id)}<span>下单后 30 分钟未完成将自动取消</span></footer>
+    <footer>${action("cancel-payment","取消付款",o.id)}<span>30 分钟内未确认将自动取消</span></footer>
   </section>`);
   const box = $(".cashier");
   const clock = box.querySelector("time");
@@ -2268,16 +2269,16 @@ async function payChannel(value) {
     body = `<img src="${src}" alt="付款二维码">`;
   }
   cashier(o, `<div class="pay-scan"><div>${body}</div><div><h3>${paymentNames()[channel]}</h3>${manual ?
-    `<p>核对收款人和金额，转账时备注订单号。付款后请在倒计时结束前提交核账。</p>
-    <form id="transfer-note"><label>付款时间与流水尾号<input name="note" placeholder="例如 14:30，尾号 1234" minlength="4" maxlength="100" required></label>
-    <button class="primary">已付款，提交核账</button><small role="alert"></small></form>` :
+    `<p>扫码时请核对金额，在转账备注中粘贴订单号，方便核账。</p>
+    <p>管理员核实到账后开通。已付款可点下方按钮，避免等待核账时订单超时。</p>
+    <form id="transfer-note"><button class="primary">我已付款，提醒核账</button><small role="alert"></small></form>` :
     "<p>等待支付平台确认，请勿重复付款。</p>"}</div></div>`);
   if (manual) $("#transfer-note").onsubmit = async e => {
     e.preventDefault();
     const form = e.target;
     form.querySelector("button").disabled = true;
     try {
-      await api("/api/payment/report", {id,note:form.elements.note.value});
+      await api("/api/payment/report", {id});
       $("#detail").close();
       await render();
       message("已提交，等待管理员核账，请勿重复付款");
@@ -2291,11 +2292,11 @@ async function payChannel(value) {
 function reviewTransfer(id) {
   const o = state.orders.find(row => row.id === id);
   form("核对实际到账", `<section class="full"><b>${paymentNames()[o.channel]} · ¥${(o.amount_cents/100).toFixed(2)}</b>
-    <p>订单 ${esc(id)}</p><p>客户说明 · ${esc(o.payment_note)}</p>
+    <p>订单 ${esc(id)}</p>${o.payment_note ? `<p>客户说明 · ${esc(o.payment_note)}</p>` : ""}
     <p>请登录收款方账单核对订单备注、时间和流水，不能只凭客户说明开通。</p></section>` +
     label("实际到账金额（元）",input("amount","number","","min=0.01 step=0.01 required")) +
     label("收款方完整交易流水号",input("trade","text","","required minlength=8 maxlength=64")) +
-    action("reject-transfer","未核实，退回",id),
+    (o.status === "review" ? action("reject-transfer","未核实，退回",id) : ""),
     f => api("/api/payment/review",{id,decision:"approve",trade_no:f.get("trade").trim(),
       amount_cents:Math.round(Number(f.get("amount"))*100)}), "确认到账并开通");
 }
