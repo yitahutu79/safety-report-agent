@@ -24,6 +24,11 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDES = ROOT / "docs/数据库改造"
 SECTIONS = [
     ("交付物索引.md", "deliverables", "七项交付物"),
+    ("公网功能验收-2026-12-26.md", "public-dec26", "公网实测与待验"),
+    ("七类文件验收简报-2026-12-26.md", "files-dec26", "七类文件本机验收"),
+    ("七类文件问答复测-2026-12-26.md", "answers-dec26", "问答复测记录"),
+    ("法规每日更新验收-2026-12-26.md", "feeds-dec26", "法规日更记录"),
+    ("独立部署双库概览.md", "realm-summary", "独立部署双库概览"),
     ("操作手册.md", "use", "操作与截图"),
     ("综合平台使用说明.md", "platform", "综合平台说明"),
     ("整体验收与签字记录.md", "acceptance", "整体验收与签字"),
@@ -47,7 +52,7 @@ DELIVERABLES = {
                   "docs/数据库改造/assets/数据库逻辑关系.svg"],
     "系统架构": ["docs/数据库改造/系统架构图.md", "docs/数据库改造/assets/系统总体架构.svg",
                  "docs/数据库改造/assets/报告与知识流程.svg"],
-    "功能测试": ["docs/数据库改造/功能测试报告.md"],
+    "功能测试": ["docs/数据库改造/功能测试报告.md"] + [f"docs/数据库改造/{name}" for name, _, _ in SECTIONS if name.endswith("2026-12-26.md")],
     "安全测试": ["docs/数据库改造/安全测试报告.md"],
 }
 
@@ -92,11 +97,9 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 
 
 def source_paths() -> list[Path]:
+    # Untracked files may contain local-only setup or private notes.
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
     candidates = {ROOT / p for p in tracked if p}
-    for directory in ["safety_report", "web", "tests", "tools", "deploy/enterprise", "docs/数据库改造", "docs/design", "third_party/enterprise-dependencies"]:
-        candidates.update((ROOT / directory).rglob("*"))
-    candidates.update(ROOT / p for p in ["requirements-enterprise.txt", "启动独立企业资料库.command", "启动独立企业资料库.ps1"])
     excluded = {".git", ".enterprise", ".impeccable", ".venv", ".venv-enterprise", ".venv-researcher", "__pycache__", ".pytest_cache", "outputs", "backups", "data"}
     result = []
     for path in sorted(candidates):
@@ -184,15 +187,15 @@ def main() -> None:
 
 先完整解压，再双击“先读我.html”阅读。
 本包为源码、启动器、部署配置、操作截图、技术说明与测试记录。
-不是免安装应用，不是最终商用验收版；不含真实资料、运行凭据或开发环境。{model_note}
+本包供开发测试，需安装运行环境。不含客户原件、线上数据或运行凭据。{model_note}
 请先看「七项交付物」，按部署和环境手册安装报告及企业库两套环境、Office/视频/CAD工具及本地模型。
 本机只需启动一次工作台，访问 http://127.0.0.1:8765/，在登录页选择「企业内部账号」或「订阅账号」。正式环境按域分开部署。
 Mac启动器已实测。Windows脚本、Linux容器配置需在对应目标系统进一步验收。
 {summary} 九条签字标准与复测要求见「整体验收与签字记录」。
-没有支付商户应用，平台在线沙箱和真实收款未联调；本包不会自动上线公网。
+公网测试站已验证微信和支付宝固定收款码显示和取消，演示请勿转账。官方商户联调待验。本包不含收款码。
 截图来自本机操作。视频验证使用合成样本和授权的本机视频文件，未纳入客户业务准确率验收。
-主账户凭据及加密密钥应单独保管；切勿发到GitHub或嵌入分享链接。
-第三方许可与开源复用说明位于third_party及架构文档；外部工具和未附带的模型需另行安装并遵守许可。
+请单独保管主账户凭据及加密密钥。切勿上传到 GitHub 或嵌入分享链接。
+第三方许可与开源复用说明位于 third_party 及架构文档。外部工具和未附带的模型需另行安装并遵守许可。
 ''', encoding="utf-8")
     manifest = {
         "version": f"enterprise-local-demo-{tag}", "type": "source-development-demo",

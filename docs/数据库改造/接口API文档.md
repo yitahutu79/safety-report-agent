@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 综合平台 | 浏览器登录后的同源会话 Cookie | `/api/platform/*`、`/api/projects/*`、`/workspace/library/api/*` |
 | 独立资料库及商用 API | 当前域的 `Authorization: Bearer <凭据>` | 下文「独立资料库接口」 |
-| 支付异步通知 | 支付平台验签及订单核对 | 商用域的 `POST /api/payment/notify` |
+| 支付异步通知 | 支付平台验签及订单核对 | 商用域根路径的 `POST /api/payment/notify` 与 `POST /api/payment/wechat/notify` |
 
 综合平台按已认证会话选择安全域。浏览器调用资料接口时，把独立资料库路径加上 `/workspace/library` 前缀，例如 `/workspace/library/api/documents`。外部业务系统使用单独部署的商用 API，凭据由对应商用账号在「账号设置」生成。
 
@@ -84,12 +84,38 @@
 | /api/users、/api/account、/api/role | GET/POST、POST、POST | 用户CRUD中的创建/列表/禁用/期限/角色；部门受限 |
 | /api/api-keys、/api/revoke-key | GET/POST、POST | label/scopes/expires；id撤销；只在创建时返回明文 |
 | /api/organizations、/api/members | GET/POST、POST | name/seats；oid/name/expires；主账户席位受套餐限制 |
-| /api/plans、/api/orders、/api/subscription、/api/checkout | GET/POST、GET/POST、GET、POST | 套餐/订单/当前订阅；id生成支付URL，不据此判定到账 |
-| /api/payment/notify | POST表单 | 支付平台RSA2签名通知；仅配置商户后开放 |
+| /api/plans、/api/orders、/api/subscription | GET/POST、GET/POST、GET | 套餐、订单、当前订阅。创建及核对见下文 |
+| /api/checkout | POST | 提交 id 和 channel，返回 PNG 码图或支付宝网页支付链接 |
+| /api/payment/status | GET | 查询参数 id，返回 status、expires、server_time |
+| /api/payment/cancel、/api/payment/report | POST | 订阅主账号取消订单或提交人工渠道核账提醒 |
+| /api/payment/review | POST | 商用主管理员核实实际到账或退回 |
+| /api/payment/notify、/api/payment/wechat/notify | POST | 支付宝签名表单、微信支付签名通知。仅在对应商户通道启用后接收 |
 | /api/audit、/api/audit-export、/api/audit-verify | GET | 最近一万条、当前域导出、HMAC 日志链校验 |
 | /api/statistics、/api/notices、/api/messages | GET、GET/POST、GET/POST | 实际统计、公告与本人留言；/api/reply-message为主账户回复 |
 
 API scope：search、ask、preview、download、documents、manage。scope只收窄账号权限，不能凭download scope越过文件授权。错误400表示参数/依赖等可修正问题，403权限/期限/来源不符合，429限流。后台长任务失败原因在operations记录中，不用反复盲点提交。
+
+### 订阅订单和收款
+
+综合平台使用已登录的订阅主账号同源会话，下面的示例路径带 `/workspace/library`。独立资料库使用登录凭据，去掉该前缀。对接客户的专用 API 网关不开放订单路由。公网测试只验证下单、查看码图、关闭后继续及未付款取消。**请勿向真实收款码转账，也不要发送已付款提醒。**
+
+先调用 `GET /workspace/library/api/status` 检查 `payments_configured`、`payment_channels` 和 `alipay_sandbox`，用 `GET /workspace/library/api/plans` 取得可用套餐。以下请求体按 JSON 提交。将示例中的 `<订单号>` 替换为创建订单响应中的 `id`。
+
+| 操作 | 请求 | 成功结果 |
+| --- | --- | --- |
+| 创建订单 | `POST /workspace/library/api/orders`，`{"plan_id":"basic","period":"monthly"}` | 订单包含 `id`、`status`、`amount_cents`、`expires`、`server_time` 及渠道配置。年付传 `yearly` |
+| 查看固定收款码 | `POST /workspace/library/api/checkout`，`{"id":"<订单号>","channel":"manual_wechat"}` | 返回 `image/png`，支付宝固定码使用 `manual_alipay`。同一订单只能绑定一个渠道 |
+| 查询订单 | `GET /workspace/library/api/payment/status?id=<订单号>` | `status` 为订单状态，倒计时按 `expires - server_time` 秒计算。订单有效期 30 分钟 |
+| 取消未付款订单 | `POST /workspace/library/api/payment/cancel`，`{"id":"<订单号>"}` | `{"status":"voided"}`，仅限本人未超时的待支付订单。不会发起退款 |
+| 查看订单及订阅 | `GET /workspace/library/api/orders` 与 `GET /workspace/library/api/subscription` | 订单列表最多 200 条。主账号尚无订阅记录时订阅接口可返回 `null` |
+
+人工核账仅用于已选固定码的订单。下列操作会改变订单或订阅状态，限实际业务或隔离测试环境。
+
+- 客户实际转账后可在未超时前向 `POST /workspace/library/api/payment/report` 提交 `{"id":"<订单号>"}`。不要求付款时间或流水。成功返回 `{"ok":true}`，状态由 `pending` 转为 `review`。只对 `pending` 自动超时，超时状态为 `timed_out`。
+- 商用主管理员核实收款方账单后，向 `POST /workspace/library/api/payment/review` 提交 `{"id":"<订单号>","decision":"approve","amount_cents":5000,"trade_no":"<收款方完整流水>"}`。金额为整数分，示例金额仅适用于实际到账和订单均为 50 元。流水须为 8–64 位英文字母或数字，不得在其他订单重复使用。可确认未超时的 `pending` 或已提醒的 `review` 订单，成功后为 `paid` 并更新订阅。
+- 仅 `review` 可由管理员通过同一接口提交 `{"id":"<订单号>","decision":"reject","reason":"<退回原因>"}`，原因 1–120 个字符，状态变为 `rejected`。超时或已取消的订单不能通过该接口直接开通。状态不一致时先重新查询，不要重复支付。
+
+官方商户通道需另行开通。结账时 `channel=wechat` 返回微信 Native 订单码 PNG，`channel=alipay` 返回带 `url` 的 JSON。支付平台通过商用站根路径回调，均不加资料库前缀或用户会话。支付宝向 `POST /api/payment/notify` 提交 RSA2 签名表单，正常接收返回文本 `success`。微信向 `POST /api/payment/wechat/notify` 提交含签名请求头的原始通知，处理成功返回 `{"code":"SUCCESS","message":"成功"}`。仅核验成功且符合结算条件的交易更新订阅，最终状态请查订单和订阅。当前公网测试站未接入这两个官方商户通道。
 
 ### 文件权限和审计
 
