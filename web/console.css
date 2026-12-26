@@ -1015,3 +1015,24 @@ header > button {
  .pay-reference code {font-size:11px;}
 }
 .pay-options + p {margin-top:14px;}
+
+/* Keep the scanner and both actions reachable inside the workbench frame. */
+#detail:has(.cashier) { max-height:calc(100dvh - 16px); overflow:auto; overscroll-behavior:contain; }
+.cashier header {margin-bottom:0}
+.cashier footer {padding-bottom:0}
+@media(max-height:760px){
+  #detail:has(.cashier){padding:14px 20px}
+  #detail:has(.cashier) .dialog-head{margin-bottom:10px}
+  .cashier header{padding:8px 14px}
+  .cashier header strong{font-size:25px}
+  .pay-reference{margin:6px 0 10px}
+  .pay-options button{padding:9px 12px}
+  .cashier footer{margin-top:10px;padding-top:10px}
+  .pay-scan img{display:block;max-height:clamp(195px,calc(100dvh - 286px),292px)}
+}
+@media(max-height:520px) and (min-width:560px){
+  .pay-options{grid-template-columns:1fr 1fr}
+  .pay-options button{gap:6px}
+  .pay-brand{flex-shrink:0}
+  .cashier footer{position:sticky; bottom:0;background:var(--paper)}
+}

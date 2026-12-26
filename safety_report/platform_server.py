@@ -38,6 +38,16 @@ PROXY_HEADERS = ('Forwarded', 'X-Forwarded-For', 'X-Forwarded-Host', 'X-Forwarde
 REPORT_UPLOAD = re.compile(r'/api/projects/[0-9a-f]{24}/(upload|template-upload)')
 
 
+# Customer integrations use API keys, never browser session cookies or report workers.
+CUSTOMER_API = '/commercial/v1'
+CUSTOMER_METHODS = {
+    'GET': frozenset(('/api/me', '/api/documents', '/api/categories', '/api/jobs',
+                      '/api/job-result', '/api/preview', '/api/page', '/api/preview-status',
+                      '/api/reading-guide', '/api/download')),
+    'POST': frozenset(('/api/search', '/api/ask', '/api/compose', '/api/cancel-job')),
+}
+
+
 class PlatformHTTPServer(ThreadingHTTPServer):
     # A cold workspace requests scripts, styles and fonts concurrently.
     request_queue_size = 64
@@ -564,6 +574,20 @@ def make_handler(platform):
                     commercial = platform.stores.get('commercial')
                     return self.reply({'realms': ['internal','commercial'] if os.environ.get('ANSHE_TEST_ROUTER')=='1' else list(platform.stores), 'setup': platform.pending_setup(),
                                        'registration_enabled': bool(commercial and commercial.registration_enabled())})
+                if path.startswith(CUSTOMER_API + '/'):
+                    target = path[len(CUSTOMER_API):]
+                    if ('commercial' not in platform.stores
+                            or target not in CUSTOMER_METHODS.get(self.command, ())):
+                        return self.reply({'error': '此入口不提供该接口'}, 404)
+                    auth = self.headers.get_all('Authorization', [])
+                    if len(auth) != 1 or not re.fullmatch(r'Bearer api_[A-Za-z0-9_-]{43}', auth[0]):
+                        return self.reply({'error': '请使用商用 API 密钥'}, 401,
+                                          headers={'WWW-Authenticate': 'Bearer'})
+                    body = self.body(2_000_000) if self.command == 'POST' else None
+                    query = urlsplit(self.path).query
+                    return self.proxy(platform.library('commercial'), target + ('?' + query if query else ''),
+                                      body, {'Authorization': auth[0], 'X-Forwarded-For': self.remote_ip(),
+                                             'X-Anshe-Customer-API': '1'})
                 if path == '/api/register' and self.command == 'POST':
                     commercial = platform.stores.get('commercial')
                     if not commercial or not commercial.registration_enabled():

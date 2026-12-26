@@ -62,18 +62,18 @@ def parse(path, checkpoint=None):
             return section_chunks(document, ext == ".pdf")
         return document["chunks"]
     chunks = []
-    from .enterprise_media import VIDEO, video_text, cad_text, convert_office
+    from .enterprise_media import IMAGES, VIDEO, video_text, cad_text, convert_office, ocr
 
     if ext in VIDEO:
         chunks = video_text(path, checkpoint)
     elif ext in {".dwg", ".dxf"}:
-        chunks = cad_text(path)
+        chunks = cad_text(path, checkpoint)
     elif ext in {".doc", ".xls", ".ppt"}:
         with tempfile.TemporaryDirectory(prefix="safety-office-ingest-") as tmp:
             target = convert_office(
                 path, Path(tmp), {".doc": "docx", ".xls": "xlsx", ".ppt": "pptx"}[ext]
             )
-            chunks = parse(target)
+            chunks = parse(target, checkpoint)
     elif ext in {".xlsx", ".pptx"}:
         with zipfile.ZipFile(path) as z:
             if sum(x.file_size for x in z.infolist()) > 150_000_000:
@@ -115,14 +115,14 @@ def parse(path, checkpoint=None):
                                 "locator": name + ":row[" + row.get("r", "") + "]",
                             }
                         )
-    elif ext in {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}:
-        from .ocr import _engine, _ENGINE_LOCK, ordered_ocr_text
-
-        with _ENGINE_LOCK:
-            r = _engine()(str(path))
-        chunks = [
-            {"text": ordered_ocr_text(r.txts, r.boxes), "locator": "image[1]/ocr"}
-        ]
+    elif ext in IMAGES:
+        from PIL import Image
+        with Image.open(path) as im:
+            for i in range(getattr(im, "n_frames", 1)):
+                if checkpoint:
+                    checkpoint()
+                im.seek(i)
+                chunks.append({"text": ocr(im.convert("RGB")), "locator": f"image[{i+1}]/ocr"})
     else:
         raise ValueError("文件类型不受支持；dwl/dwl2为CAD锁文件，应上传dwg/dxf原图")
     return [

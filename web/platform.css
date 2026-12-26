@@ -91,3 +91,5 @@ body.unified-platform #knowledge-qa{display:none!important}
 #owner-setup [role=alert]:empty {display:none}
 #owner-setup [role=alert] {font-weight:600; color:inherit}
 #login button[hidden] {display:none}
+/* The payment dialog is modal within its frame. Avoid clipping it on short screens. */
+#platform-library-frame {min-height:min(620px,calc(100dvh - 100px))}

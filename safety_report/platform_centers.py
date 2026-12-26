@@ -3,34 +3,13 @@
 import hashlib
 import json
 import re
-import sqlite3
 import time
-from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
 from .assets import VIDEO
 from .enterprise_security import Forbidden
-
-
-def vector_stats(root):
-    # Qdrant local stores one point per row. Never open a second Qdrant
-    # client (exclusive lock) or deserialize the embeddings/payloads.
-    points = collections = 0
-    if not root.is_dir():
-        return None, None
-    try:
-        for path in root.glob("*/collection/project_evidence/storage.sqlite"):
-            if not path.resolve().is_relative_to(root.resolve()):
-                return None, None
-            with closing(
-                sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.2)
-            ) as db:
-                points += db.execute("SELECT count(*) FROM points").fetchone()[0]
-                collections += 1
-    except (sqlite3.Error, OSError):
-        return None, None
-    return points, collections
+from .security_summary import document_counts, read_summary, vector_stats
 
 
 def security_center(platform, entry):
@@ -41,11 +20,13 @@ def security_center(platform, entry):
         node.update(documents=None, approved=None, public=None)
         if node["database_ready"]:
             with store.connect() as db:
-                row = db.execute("""SELECT count(*), count(CASE WHEN status='approved' THEN 1 END),
-                    count(CASE WHEN classification='public_regulation' THEN 1 END)
-                    FROM documents d LEFT JOIN document_details x ON x.document_id=d.id
-                    WHERE coalesce(x.deleted,0)=0""").fetchone()
-                node.update(documents=row[0], approved=row[1], public=row[2])
+                node.update(document_counts(db))
+    if platform.runtime_mode == "internal" and entry["realm"] == "internal":
+        # storage_isolation has already required a superadmin. This is the
+        # sole consumer; never query the other service, or add it to stores.
+        summary = read_summary()
+        if summary is not None:
+            topology["storage"].append(summary)
     # Only same-realm logs, even in local joint mode.
     store = platform.stores[entry["realm"]]
     with store.connect() as db:

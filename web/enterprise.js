@@ -496,7 +496,8 @@ const views = {
       return `<article class="domain-card ${internal?"private":"public"}">
         <div class="domain-entry">${internal?"内部员工":"订阅账号"} <span>↓</span> 身份认证与权限校验</div>
         <h3>${internal?"内部私有库":"对外商用库"}</h3>
-        <p>${internal?"授权内部资料 · 本域公共法规":"仅本域公共法规"}</p>
+        <p>${internal?"授权内部资料 · 本域公共法规":"仅本域公共法规"}
+          ${node.measured_at ? `<br>只读汇总 · ${esc(date(node.measured_at))}` : ""}</p>
         <div class="domain-totals"><div>在库文档<strong>${counts(node.documents)}</strong>
           <small>已审核 ${counts(node.approved)} · 公共法规 ${counts(node.public)}</small></div>
           <div>已存向量点<strong>${counts(node.vectors)}</strong><small>${counts(node.collections)} 个索引集合</small></div></div>
@@ -506,7 +507,7 @@ const views = {
     el.innerHTML = `<section class="panel security-view">
       <div class="toolbar"><h2>隔离拓扑</h2><span>${s.mode==="local"?"本机联合调试":"独立部署"} · ${esc(date(s.timestamp))}</span><button id="refresh-security">刷新统计</button></div>
       <div class="domain-map">${rows.join('<div class="domain-divider">禁止跨库检索</div>')}</div>
-      <p class="hint">${rows.length===1?"当前只展示本域，另一域的统计不可见。":"仅内部主管理员在本机联合模式可查看两域汇总。"}文档按当前版本计，排除回收站与个人项目。向量按磁盘上的 Qdrant 点计，按需生成，不同授权范围及历史缓存可能重复。</p></section>
+      <p class="hint">${s.mode==="internal" ? (rows.length===2 ? "商用服务单向提供文档与索引计数及存储状态，每分钟更新。内部服务无法通过此处读取商用原文或索引。" : "暂未收到近 3 分钟内的有效商用库汇总，请检查计数任务。") : rows.length===1 ? "当前只展示本域，另一域的统计不可见。" : "仅内部主管理员在本机联合模式可查看两域汇总。"}文档按当前版本计，排除回收站与个人项目。向量按磁盘上的 Qdrant 点计，按需生成，不同授权范围及历史缓存可能重复。</p></section>
       <section class="panel"><h2>数据白名单与权限策略</h2>
       <p>当前域允许入库的分类　<strong>${s.allowed.map(k=>scopes[k]).join("、")}</strong></p>
       <p>法规联网采集仅允许 HTTPS 的 *.gov.cn 政府站点。商用入库须通过服务端来源校验，个人项目不自动共享。</p>
@@ -984,7 +985,11 @@ const views = {
   },
   async settings(el) {
     const keys = await api("/api/api-keys");
-    el.innerHTML = `${state.user.role === "superadmin" ? `<section class="panel"><h2>独立内网模型</h2><p>仅允许本机或固定内网 IP，不继承报告 Demo 的云模型配置。</p><div class="form-actions">${action("local-model", "配置本地或公司模型")}</div></section>` : ""}<section class="panel"><h2>登录与 API</h2><p>登录凭据只保存在当前页面内存，刷新后需重新登录。API 密钥只在创建时显示一次。</p><div class="form-actions">${action("self-password", "设置登录名和密码")}${action("new-key", "创建 API 密钥")}</div></section>${table(
+    el.innerHTML = `${state.user.role === "superadmin" ? `<section class="panel"><h2>独立内网模型</h2><p>仅允许本机或固定内网 IP，不继承报告 Demo 的云模型配置。</p><div class="form-actions">${action("local-model", "配置本地或公司模型")}</div></section>` : ""}<section class="panel"><h2>登录与 API</h2><p>API 密钥只在创建时显示一次。请按需授权并设置到期时间。</p>${window.ANSHE_EMBEDDED && state.user.role === "customer" ? `<p>客户 API 根地址 <code>${esc(location.origin)}/commercial/v1</code></p>
+        <details><summary>调用示例与订阅限制</summary>
+          <p>使用上面的根地址，追加 <code>/api/me</code> 查看账号，或对 <code>/api/search</code> 提交检索词。仅能查询本账号获授权的公开资料，问答和原件下载需要有效订阅。密钥过期或撤销后，请在这里重新创建。</p>
+          <pre>curl "${esc(location.origin)}/commercial/v1/api/me" -H "Authorization: Bearer $ANSHE_API_KEY"</pre>
+        </details>` : ""}<div class="form-actions">${action("self-password", "设置登录名和密码")}${action("new-key", "创建 API 密钥")}</div></section>${table(
       ["用途", "范围", "到期时间", "状态", "操作"],
       keys.map(
         (k) =>
@@ -2181,6 +2186,8 @@ function orderAction(o, admin) {
 async function cancelPayment(id) {
   if (!confirm("确定取消这笔订单？取消后需重新下单。若已转账，请勿取消，取消不会退款。")) return;
   await api("/api/payment/cancel", {id});
+  const order = state.orders.find(row=>row.id===id);
+  if (order) order.status="voided";
   $("#detail").close();
   await render();
   message("已取消付款");
@@ -2197,6 +2204,10 @@ function cashier(o, content) {
     <footer>${action("cancel-payment","取消付款",o.id)}<span>30 分钟内未确认将自动取消</span></footer>
   </section>`);
   const box = $(".cashier");
+  $("#detail").scrollTop = 0;
+  if (window.ANSHE_EMBEDDED && window.frameElement) {
+    window.frameElement.scrollIntoView({block:"center", behavior:"instant"});
+  }
   const clock = box.querySelector("time");
   const active = () => box.isConnected && $("#detail").open;
   const tick = () => {
@@ -2216,6 +2227,7 @@ function cashier(o, content) {
     try {
       const row = await api("/api/payment/status?id="+o.id);
       if (!active()) return;
+      o.status = row.status;
       if (row.status === "paid") {
         $("#detail").close();
         await actions["refresh-subscription"]();
@@ -2253,7 +2265,7 @@ async function payChannel(value) {
   const [channel,id] = value.split(":");
   const o = state.orders.find(row => row.id === id);
   const manual = channel.startsWith("manual_");
-  const previous = $(".cashier");
+  const previous = $("#detail[open] .cashier");
   const result = await api("/api/checkout", {id, channel}, channel !== "alipay");
   o.channel = channel;
   if (previous && (!previous.isConnected || !$("#detail").open || !previous.querySelector("time"))) return;
@@ -2279,6 +2291,7 @@ async function payChannel(value) {
     form.querySelector("button").disabled = true;
     try {
       await api("/api/payment/report", {id});
+      o.status = "review";
       $("#detail").close();
       await render();
       message("已提交，等待管理员核账，请勿重复付款");
@@ -2303,10 +2316,25 @@ function reviewTransfer(id) {
 
 async function buy(id, period) {
   const order = await api("/api/orders", { plan_id: id, period });
+  // Show the cashier directly from the order response even on a slow connection.
+  if (order.payment_channels) {
+    state.status.payment_channels = order.payment_channels;
+    state.status.payments_configured = order.payments_configured;
+    state.status.alipay_sandbox = order.alipay_sandbox;
+  }
+  if (state.status.payments_configured) {
+    order.deadline = Date.now() + (order.expires - (order.server_time || order.created))*1000;
+    state.orders.unshift(order);
+    if (state.page === "billing") {
+      $("#detail").addEventListener("close", () => {
+        if (state.page === "billing" && order.status === "pending") render();
+      }, {once:true});
+    }
+    return checkoutOptions(order.id);
+  }
   const plans = $("#detail[open] #subscription-plans");
   if (plans) await views.billing(plans);
   else await render();
-  if (state.status.payments_configured) return checkoutOptions(order.id);
   message("测试订单已创建。当前未配置收款，订阅尚未开通。");
 }
 document.addEventListener("click", async (e) => {

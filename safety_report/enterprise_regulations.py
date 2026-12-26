@@ -5,16 +5,28 @@ IP at TLS connect time; private documents never enter the network request.
 
 import difflib, hashlib, http.client, ipaddress, json, re, secrets, socket, ssl, time
 import base64
+import os
+import unicodedata
 from datetime import date
 from urllib.parse import urlsplit, urljoin
 from html.parser import HTMLParser
 from .enterprise_security import Forbidden
 
 MAX_BYTES = 10_000_000
+SNAPSHOT_PARSER = 1
 STANDARD_PORTAL = 'std.samr.gov.cn'
 STANDARD_NOTICE_HOST = 'std.sacinfo.org.cn'
 STANDARD_NO = re.compile(r'^GB(?:/[TZ])?\s*\d+(?:\.\d+)*\s*[-—–－]\s*\d{4}(?=\s|$)')
+EDITION = re.compile(r'^(?:GB|AQ|YJ|MT|JG|JT|HG|JB|DL|DB\d{2})(?:/[TZ])?\s*\d+(?:\.\d+)*\s*[-—–－]\s*\d{4}(?=\s|$)')
 MEM_STANDARDS = 'https://www.mem.gov.cn/fw/flfgbz/bz/bzwb/'
+MEM_RULES = "https://www.mem.gov.cn/gk/zfxxgkpt/fdzdgknr/gz11/"
+MEM_LAWS = "https://www.mem.gov.cn/fw/flfgbz/fg/xzfg_6144/"
+SHANDONG_RULE = "https://sd.chinamine-safety.gov.cn/articles/ch00695/202112/fdf77681-9868-403f-86f0-a544414adedd.shtml"
+EQUIPMENT_STANDARD = MEM_STANDARDS + "202611/t20261130_741204.shtml"
+DEFAULT_DAILY_SOURCES = (
+    "https://std.samr.gov.cn/gb/", SHANDONG_RULE, "https://std.samr.gov.cn/hb/",
+    MEM_RULES, MEM_LAWS, EQUIPMENT_STANDARD,
+)
 
 
 def mem_standard_page(url):
@@ -143,8 +155,42 @@ def standards_portal(url):
     return urlsplit(url).hostname == STANDARD_PORTAL
 
 
+def standard_detail(snapshot):
+    """A SAMR detail page identifies one edition. Linked editions can have opposite statuses."""
+    if urlsplit(snapshot["url"]).path != "/gb/search/gbDetailed":
+        return None
+    from lxml import html
+    page = html.fromstring(decode(snapshot["raw"]))
+    codes = {node.text_content().strip() for node in
+             page.xpath('//dt[normalize-space(.)="标准号"]/following-sibling::*[1][self::dd]')}
+    headers = page.xpath('//div[contains(concat(" ",normalize-space(@class)," ")," page-header ")]')
+    if len(codes) != 1 or len(headers) != 1:
+        raise ValueError("国家标准详情页未能唯一确认标准号和标题，请核对官方页面")
+    number = codes.pop()
+    title = headers[0].xpath("string(.//h4)").strip()
+    if not STANDARD_NO.fullmatch(number) or not title:
+        raise ValueError("国家标准详情页缺少完整版本号或标题")
+    labels = [node.text_content().strip() for node in headers[0].xpath(
+        './/span[contains(concat(" ",normalize-space(@class)," ")," s-status ")]')]
+    status = publication_status("\n".join("标准状态：" + label for label in labels))
+    replacements = []
+    for node in page.xpath('//div[normalize-space(.)="被以下标准替代"]/following-sibling::div[1]//a'):
+        code = node.text_content().strip()
+        if STANDARD_NO.fullmatch(code) and code not in replacements:
+            replacements.append(code)
+    event = status["validity_evidence"] or "状态待核实"
+    if replacements:
+        event += " · 替代标准 " + "、".join(replacements[:5])
+    return {"number": number, "name": f"{number} {title}"[:250], "url": snapshot["url"],
+            "event": event, "industry_tags": interpretation(title)["industry_tags"], **status}
+
+
 def standard_catalog_links(snapshot):
     """Collect visible catalogue entries. External notices are browser links only."""
+    if standards_portal(snapshot["url"]):
+        detail = standard_detail(snapshot)
+        if detail:
+            return [detail]
     parser = Links()
     parser.feed(decode(snapshot["raw"]))
     entries = {}
@@ -211,12 +257,107 @@ def mem_standard_pdf(snapshot, fetcher):
     raise ValueError('标准发布页面未取得可解析的官方 PDF 正文')
 
 
+def listing_candidates(first, round_no):
+    links = Links()
+    links.feed(decode(first["raw"]))
+    directory = first["url"].rstrip('/') + '/'
+    items = {}
+    for href, label in links.links:
+        url = urljoin(first["url"], href)
+        try:
+            parsed = official_url(url)
+        except ValueError:
+            continue
+        if parsed.path.endswith(("/", "/index.html")) or "解读" in label or href.startswith("#"):
+            continue
+        if directory == MEM_STANDARDS:
+            if not mem_standard_page(url):
+                continue
+        elif not any(word in label for word in ("法", "规", "条例", "标准", "废止", "修订", "安全", "目录")):
+            continue
+        if directory == "https://yjj.yantai.gov.cn/" and "/col41225/art/" not in url:
+            continue
+        if directory.startswith("https://yjgl.gd.gov.cn/gk/flfgbz/") and "/flfgbz/content/" not in url:
+            continue
+        if directory.startswith("https://www.mem.gov.cn/") and not (
+                url.startswith(directory) and re.search(r"/t\d{8}_\d+\.shtml$", parsed.path)):
+            # Do not treat JS-only NPC viewer shells or navigation links as rule text.
+            continue
+        if not standards_portal(url):
+            items.setdefault(url, re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d$", "", label).strip())
+    entries = list(items.items())
+    limit = 5 if directory == MEM_STANDARDS else 20
+    if len(entries) <= limit:
+        return entries
+    # Recheck the newest release every day and rotate through the rest of this listing page.
+    tail = entries[1:]
+    offset = (round_no * (limit - 1)) % len(tail)
+    return entries[:1] + (tail[offset:] + tail[:offset])[:limit-1]
+
+
+def publication_payload(snapshot, title, fetcher):
+    """Resolve an intermediary ministry page to its own identified full text."""
+    if mem_standard_page(snapshot["url"]):
+        return source_title(snapshot, title), mem_standard_pdf(snapshot, fetcher)
+    if snapshot["url"].startswith(MEM_RULES) and "html" in snapshot["content_type"]:
+        from lxml import html
+        page = html.fromstring(decode(snapshot["raw"]))
+        editor = page.xpath('//div[contains(concat(" ",normalize-space(@class)," ")," TRS_Editor ")]')
+        if len(editor) == 1:
+            title = source_title(snapshot, title)
+            intro = editor[0].text_content().strip()
+            if not re.search(r"第\s*一\s*条", intro) and "附件" in intro and len(intro) < 600:
+                for node in page.xpath('//a[@href][normalize-space(.)="下载文字版"]'):
+                    url = urljoin(snapshot["url"], node.get("href"))
+                    if url.startswith(MEM_RULES) and urlsplit(url).path.lower().endswith(".pdf"):
+                        pdf = fetcher(url)
+                        if is_pdf(pdf):
+                            return title, {**pdf, "intro": intro, "intro_url": snapshot["url"]}
+    if snapshot["url"].startswith(MEM_LAWS):
+        title = source_title(snapshot, title)
+        links = Links()
+        links.feed(decode(snapshot["raw"]))
+        for href, label in links.links:
+            if (canonical_title(label) == canonical_title(title)
+                    and href.startswith("https://www.gov.cn/zhengce/content/")):
+                return title, fetcher(href)
+    return title, snapshot
+
+
 def is_pdf(snapshot):
-    return snapshot["raw"].startswith(b"%PDF")
+    return snapshot.get("raw", b"").startswith(b"%PDF")
+
+
+def ministry_text_pdf(snapshot):
+    """The ministry's text-only rule PDFs have artificial gaps under layout extraction."""
+    import pypdfium2
+    from .assets import PDF_LOCK
+    from .enterprise_ingest import section_chunks
+    blocks = []
+    with PDF_LOCK, pypdfium2.PdfDocument(snapshot["raw"]) as doc:
+        for n in range(len(doc)):
+            page = doc[n]
+            try:
+                tp = page.get_textpage()
+                try:
+                    text = tp.get_text_bounded().strip()
+                finally:
+                    tp.close()
+            finally:
+                page.close()
+            if text:
+                blocks.append({"text": text, "locator": f"page[{n+1}]", "kind": "paragraph"})
+    text = "\n".join(b["text"] for b in blocks)
+    if not re.search(r"第\s*一\s*条", text):
+        raise ValueError("应急管理部规章文字版未识别到正文，需核对附件")
+    return text, section_chunks({"file": "official.pdf", "sha256": snapshot["sha256"],
+                                "blocks": blocks}, pdf=True)
 
 
 def extract_document(snapshot):
     if is_pdf(snapshot):
+        if snapshot.get("intro_url"):
+            return ministry_text_pdf(snapshot)
         from .enterprise_ingest import parse
         import tempfile
         from pathlib import Path
@@ -229,12 +370,24 @@ def extract_document(snapshot):
     source = decode(snapshot["raw"])
     if "text/plain" in snapshot["content_type"]:
         text = source
+    elif snapshot["url"].startswith("https://www.gov.cn/zhengce/content/"):
+        # The generic readability fallback often chooses the accessibility/login navigation.
+        from lxml import html
+        page = html.fromstring(source)
+        roots = page.xpath('//div[contains(concat(" ", normalize-space(@class), " "), " trs_editor_view ")]')
+        if len(roots) != 1:
+            raise ValueError("中国政府网正文区未能唯一定位，未采集页面导航")
+        text = "\n".join(node.text_content().strip() for node in roots[0].xpath(".//p|.//tr[not(.//p)]")
+                         if node.text_content().strip())
     else:
         import trafilatura
 
         text = trafilatura.extract(
             source, include_tables=True, include_comments=False, favor_recall=True
         ) or ""
+    if snapshot["url"].startswith((MEM_LAWS, MEM_RULES, "https://www.gov.cn/zhengce/content/")):
+        if not re.search(r"第\s*(?:一|1)\s*条", text):
+            raise ValueError("未发现法规条文，已排除目录、转发入口或导航页面")
     return text, [
         {"text": line, "locator": f"paragraph[{i + 1}]"}
         for i, line in enumerate(text.splitlines()) if line.strip()
@@ -305,7 +458,22 @@ def official_interpretation(snapshot, text, chunks):
                 status["validity_status"] = "unknown"
                 status["validity_evidence"] += " / " + analysis["validity_evidence"]
             analysis.update(status)
-    publication_dates(analysis, header, text)
+    publication_dates(analysis, header, text, snapshot.get("intro", ""))
+    if is_pdf(snapshot):
+        # Publication / implementation date pairs appear on the standards cover.
+        # Full-width numerals and a legacy embedded-font dash occur in official AQ PDFs.
+        cover = unicodedata.normalize("NFKC", text[:1000]).replace("\ue011", "-")
+        stamp = r"(\d{4})[-—－](\d\d)[-—－](\d\d)"
+        match = re.search(stamp + r"\s*发布\s*" + stamp + r"\s*实施", cover)
+        if match:
+            try:
+                publication = date(*map(int, match.groups()[:3]))
+                implementation = date(*map(int, match.groups()[3:]))
+                if implementation >= publication and not analysis.get("effective_date"):
+                    analysis["effective_date"] = implementation.isoformat()
+                    analysis["publication_date"] = publication.isoformat()
+            except ValueError:
+                pass
     return analysis
 
 
@@ -322,6 +490,16 @@ CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,feed_id TEXT NOT NULL,u
 CREATE TABLE IF NOT EXISTS regulation_identity(issuer TEXT NOT NULL,identity TEXT NOT NULL,document_id TEXT NOT NULL,version_rank TEXT NOT NULL DEFAULT '',PRIMARY KEY(issuer,identity));
 CREATE INDEX IF NOT EXISTS snapshot_url ON snapshots(url,at);
 """)
+        # Opt in per deployment. Admin edits, disabled feeds and existing subscriptions survive restarts.
+        if os.getenv("ANSHE_OFFICIAL_DAILY") == "1":
+            start = time.time() + (90 if store.realm == "internal" else 0)
+            feeds = {item["url"]: item for item in RECOMMENDED_FEEDS}
+            for offset, url in enumerate(DEFAULT_DAILY_SOURCES):
+                item = feeds[url]
+                fid = hashlib.sha256(f"daily:{store.realm}:{url}".encode()).hexdigest()[:32]
+                c.execute("""INSERT OR IGNORE INTO feeds(id,name,url,kind,next_check)
+                             SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM feeds WHERE url=?)""",
+                          (fid, item["name"], url, item["kind"], start + 180 * offset, url))
 
 
 class RegulationsMixin:
@@ -422,13 +600,25 @@ class RegulationsMixin:
                 )
             ]
 
+    def snapshot_body(self, row):
+        body = json.loads(self.open(row["body"], self.realm + ":snapshot:" + row["id"]))
+        origin = body.get("original_snapshot_id")
+        if not origin:
+            return body
+        with self.connect() as c:
+            raw = c.execute("SELECT body FROM snapshots WHERE id=? AND url=? AND sha256=? AND document_id=?",
+                            (origin, row["url"], row["sha256"], row["document_id"])).fetchone()
+        if not raw:
+            raise ValueError("历史快照原件缺失，请检查资料库备份")
+        return {**json.loads(self.open(raw[0], self.realm + ":snapshot:" + origin)), **body}
+
     def snapshot(self, u, sid):
         self.admin(u)
         with self.connect() as c:
             r = c.execute("SELECT * FROM snapshots WHERE id=?", (sid,)).fetchone()
         if not r:
             raise ValueError("快照不存在")
-        body = json.loads(self.open(r["body"], self.realm + ":snapshot:" + sid))
+        body = self.snapshot_body(r)
         self.audit(u["id"], "snapshot_read", sid)
         # Safe text snapshot; no active upstream HTML/scripts loaded in the browser.
         return {k: r[k] for k in ("id", "url", "at", "sha256", "document_id")} | {
@@ -488,7 +678,7 @@ class RegulationsMixin:
                 if code not in revoked or meta.get("validity_status") == "repealed":
                     continue
                 entry = revoked[code]
-                meta.update(validity_status="repealed", validity_evidence="国家标准目录 · 最近废止 · " + entry["number"],
+                meta.update(validity_status="repealed", validity_evidence="国家标准平台 · " + entry["event"] + " · " + entry["number"],
                             status_snapshot_id=latest["id"], status_source_url=entry["url"])
                 self.ingest(u, d["name"], self.revision(u, did, download=True), self.revision(u, did),
                             d["department"], d["classification"], did, meta)
@@ -523,63 +713,54 @@ class RegulationsMixin:
                 changed.extend(self.mark_catalog_repeals(u, feed_id))
                 candidates = []
             elif feed["kind"] == "listing":
-                mem_standards = first["url"].rstrip('/') == MEM_STANDARDS.rstrip('/')
-                links = Links()
-                links.feed(decode(first["raw"]))
-                candidates = []
-                for href, label in links.links:
-                    if not mem_standards and not any(
-                        word in label
-                        for word in ["法", "规", "标准", "废止", "修订", "安全", "目录"]
-                    ):
-                        continue
-                    url = urljoin(first["url"], href)
-                    try:
-                        official_url(url)
-                    except ValueError:
-                        continue
-                    if (urlsplit(url).path.endswith("/") or urlsplit(url).path.endswith("/index.html")
-                            or "解读" in label or href.startswith("#")):
-                        continue
-                    if first["url"] == "https://yjj.yantai.gov.cn/" and "/col41225/art/" not in url:
-                        continue
-                    if first["url"].startswith("https://yjgl.gd.gov.cn/gk/flfgbz/") and "/flfgbz/content/" not in url:
-                        continue
-                    if first["url"].startswith("https://www.mem.gov.cn/") and not (
-                            re.search(r"/t\d{8}_\d+\.shtml$", urlsplit(url).path)
-                            or urlsplit(url).hostname == "flk.npc.gov.cn"):
-                        continue
-                    if ((mem_standards and not mem_standard_page(url))
-                            or standards_portal(url) or url in {x[0] for x in candidates}):
-                        continue
-                    candidates.append((url, label))
-                    if len(candidates) >= (5 if mem_standards else 20):
-                        break
-                links_to_check = candidates
-                candidates = []
-                for url, label in links_to_check:
-                    if checkpoint:
-                        checkpoint()
-                    try:
-                        snapshot = fetcher(url)
-                        if mem_standard_page(snapshot["url"]):
-                            label = source_title(snapshot, label)
-                            snapshot = mem_standard_pdf(snapshot, fetcher)
-                        if not standards_portal(snapshot["url"]):
-                            candidates.append((label, snapshot))
-                    except (ValueError, OSError, http.client.HTTPException) as exc:
-                        failures.append(f"{label[:48]} · {exc}")
-                if not candidates:
-                    raise ValueError(failures[0] if failures else "目录中未识别到可下载的官方正文")
+                with self.connect() as c:
+                    checks = c.execute("SELECT COUNT(*) FROM audit WHERE action='feed_check' AND target=?",
+                                       (feed_id,)).fetchone()[0]
+                links = listing_candidates(first, checks)
+                if not links:
+                    raise ValueError("目录中未识别到可下载的官方正文")
+
+                def stream_candidates():
+                    for url, label in links:
+                        if checkpoint:
+                            checkpoint()
+                        try:
+                            snapshot = fetcher(url)
+                            if not standards_portal(snapshot["url"]):
+                                yield label, snapshot
+                        except (ValueError, OSError, http.client.HTTPException) as exc:
+                            failures.append(f"{label[:48]} · {exc}")
+
+                candidates = stream_candidates()
             for title, snapshot in candidates:
                 if checkpoint:
                     checkpoint()
-                if mem_standard_page(snapshot["url"]):
-                    title = source_title(snapshot, title)
-                    snapshot = mem_standard_pdf(snapshot, fetcher)
                 try:
+                    title, snapshot = publication_payload(snapshot, title, fetcher)
+                    with self.connect() as c:
+                        old = c.execute(
+                            "SELECT * FROM snapshots WHERE url=? ORDER BY at DESC LIMIT 1",
+                            (snapshot["url"],),
+                        ).fetchone()
+                    # Do not repeatedly OCR the same PDF or save another copy of its megabytes.
+                    if (old and old["document_id"] and old["sha256"] == snapshot["sha256"]
+                            and is_pdf(snapshot)):
+                        prior = self.snapshot_body(old)
+                        if (prior.get("parser_version") == SNAPSHOT_PARSER
+                                and prior.get("intro") == snapshot.get("intro")):
+                            sid = secrets.token_hex(16)
+                            pointer = {"original_snapshot_id": prior.get("original_snapshot_id", old["id"])}
+                            with self.connect() as c:
+                                c.execute(
+                                    "INSERT INTO snapshots VALUES(?,?,?,?,?,?,?,0)",
+                                    (sid, feed_id, snapshot["url"], snapshot["sha256"], snapshot["at"],
+                                     self.seal(json.dumps(pointer).encode(), self.realm + ":snapshot:" + sid),
+                                     old["document_id"]),
+                                )
+                            processed += 1
+                            continue
                     text, chunks = extract_document(snapshot)
-                except (ValueError, OSError, RuntimeError) as exc:
+                except (ValueError, OSError, RuntimeError, http.client.HTTPException) as exc:
                     if feed["kind"] != "listing":
                         raise
                     failures.append(f"{title[:48]} · {exc}")
@@ -594,15 +775,11 @@ class RegulationsMixin:
                     continue
                 sid = secrets.token_hex(16)
                 analysis = official_interpretation(snapshot, text, chunks)
-                with self.connect() as c:
-                    old = c.execute(
-                        "SELECT * FROM snapshots WHERE url=? ORDER BY at DESC LIMIT 1",
-                        (snapshot["url"],),
-                    ).fetchone()
                 title = source_title(snapshot, title)
                 identity = canonical_title(title)
                 issuer = urlsplit(snapshot["url"]).hostname
-                rank = version_rank(text)
+                rank = analysis.get("publication_date") or version_rank(snapshot.get("intro") or text)
+                edition = EDITION.match(title)
                 with self.connect() as c:
                     known = c.execute(
                         "SELECT * FROM regulation_identity WHERE issuer=? AND identity=?",
@@ -617,11 +794,10 @@ class RegulationsMixin:
                 )
                 is_changed = not old or old["sha256"] != snapshot["sha256"]
                 if old:
-                    previous = json.loads(
-                        self.open(old["body"], self.realm + ":snapshot:" + old["id"])
-                    )
-                    if not pdf and previous["text"] == text:
-                        is_changed = any(previous["interpretation"].get(k) != analysis.get(k)
+                    previous = self.snapshot_body(old)
+                    if previous["text"] == text and (not pdf or old["sha256"] == snapshot["sha256"]):
+                        is_changed = previous.get("intro") != snapshot.get("intro") or any(
+                                         previous["interpretation"].get(k) != analysis.get(k)
                                          for k in ("validity_status", "validity_evidence", "effective_date", "effective_to"))
                 if (
                     known
@@ -650,7 +826,7 @@ class RegulationsMixin:
                             "snapshot_id": sid,
                             "source_sha256": snapshot["sha256"],
                             "regulation_title": title,
-                            "version": rank,
+                            "version": edition.group() if edition else rank,
                             "version_rank": rank,
                             **analysis,
                         },
@@ -665,6 +841,9 @@ class RegulationsMixin:
                     # Never silently promote new rules to reviewed project compliance evidence.
                 processed += 1
                 body = {
+                    "parser_version": SNAPSHOT_PARSER,
+                    "intro": snapshot.get("intro"),
+                    "intro_url": snapshot.get("intro_url"),
                     "text": text,
                     "raw_base64": base64.b64encode(snapshot["raw"]).decode(),
                     "interpretation": analysis,
@@ -715,8 +894,22 @@ class RegulationsMixin:
 def source_title(snapshot, fallback):
     if "html" in snapshot["content_type"]:
         import trafilatura
+        from lxml import html
 
-        meta = trafilatura.extract_metadata(decode(snapshot["raw"]))
+        source = decode(snapshot["raw"])
+        page = html.fromstring(source)
+        title = page.xpath('string(//meta[@name="ArticleTitle"]/@content)').strip()
+        if title:
+            return title[:250]
+        if snapshot["url"] == SHANDONG_RULE:
+            title = page.xpath('string(//div[@class="wz_title"])').strip()
+            if title:
+                return title.split(" 山东省人民政府令")[0]
+        if snapshot["url"].startswith("https://www.gov.cn/zhengce/content/"):
+            title = page.xpath("string(//title)").split("_")[0].strip()
+            if title:
+                return title[:250]
+        meta = trafilatura.extract_metadata(source)
         if meta and meta.title:
             return re.split(r"--|__|_中华人民共和国| - 中华人民共和国", meta.title)[
                 0
@@ -733,7 +926,7 @@ def canonical_title(title):
 def version_rank(text):
     head = text[:700]
     dates = re.findall(
-        r"(20\d{2})年\s*(\d{1,2})月\s*(\d{1,2})日[^。\n]{0,40}?(?:修订|公布|发布|施行)",
+        r"(20\d{2})年\s*(\d{1,2})月\s*(\d{1,2})日[^。\n]{0,90}?(?:修订|修正|公布|发布|施行)",
         head,
     )
     if not dates:
@@ -754,11 +947,11 @@ def version_rank(text):
 
 
 RECOMMENDED_FEEDS = [
-    {"name": "应急管理部 · 行政法规", "url": "https://www.mem.gov.cn/fw/flfgbz/fg/xzfg_6144/", "kind": "listing"},
+    {"name": "应急管理部 · 行政法规", "url": MEM_LAWS, "kind": "listing"},
     {"name": "应急管理部 · 中华人民共和国安全生产法", "url": "https://www.mem.gov.cn/fw/flfgbz/fg/202107/t20210716_416558.shtml", "kind": "document"},
     {"name": "广东省应急管理厅 · 政策法规", "url": "https://yjgl.gd.gov.cn/gk/flfgbz/index.html", "kind": "listing"},
     {"name": "烟台市应急管理局 · 政策文件", "url": "https://yjj.yantai.gov.cn/", "kind": "listing"},
-    {"name": "设备安全标准 · 电镀生产装备安全技术条件", "url": MEM_STANDARDS+"202611/t20261130_741204.shtml", "kind": "document"},
+    {"name": "设备安全标准 · 电镀生产装备安全技术条件", "url": EQUIPMENT_STANDARD, "kind": "document"},
     {
         "name": "全国标准信息公共服务平台 · 国家标准",
         "url": "https://std.samr.gov.cn/gb/",
@@ -781,12 +974,12 @@ RECOMMENDED_FEEDS = [
     },
     {
         "name": "山东省生产安全事故应急办法",
-        "url": "https://sd.chinamine-safety.gov.cn/articles/ch00695/202112/fdf77681-9868-403f-86f0-a544414adedd.shtml",
+        "url": SHANDONG_RULE,
         "kind": "document",
     },
     {
         "name": "应急管理部规章发布目录",
-        "url": "https://www.mem.gov.cn/gk/zfxxgkpt/fdzdgknr/gz11/",
+        "url": MEM_RULES,
         "kind": "listing",
     },
     {

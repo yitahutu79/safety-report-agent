@@ -343,6 +343,10 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     "/api/logout",
                 }
                 u = store.auth(token, allow_expired=path in billing_paths)
+                if self.headers.get("X-Anshe-Customer-API") == "1" and (
+                    store.realm != "commercial" or u["role"] != "customer" or u.get("_scopes") is None
+                ):
+                    raise Forbidden("客户接口只接受订阅账号的 API 密钥")
                 if self.limited(("user", u["id"]), 60, 60):
                     store.audit(u["id"], "rate_limit", path, "denied")
                     self.close_connection = True
@@ -979,7 +983,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     return self.reply(store.subscription(u))
                 if path == "/api/orders":
                     return self.reply(
-                        store.order(u, v["plan_id"], v["period"])
+                        {**store.order(u, v["plan_id"], v["period"]), "server_time": time.time(), **payment_status}
                         if post
                         else store.orders(u)
                     )

@@ -15,7 +15,7 @@ _LABEL = (
     rf'第\s*{_ORDINAL}\s*条(?:\s*之\s*{_ORDINAL})?'
     rf'(?:\s*(?:第\s*{_ORDINAL}\s*[款项])){{0,2}}'
     rf'|第\s*{_ORDINAL}\s*[款项]'
-    rf'|(?:第\s*|条款\s*){_DOTTED}(?:\s*[条款])?'
+    rf'|(?:第\s*|条款\s*){_DOTTED}(?!\s*秒)(?:\s*[条款])?'
     rf'|{_DOTTED}\s*[条款]|{_LONG_DOTTED}'
 )
 _CLAUSE = re.compile(_LABEL)
@@ -128,9 +128,46 @@ def article_matches(question, chunks):
     return hits
 
 
+_VIDEO_TIME = re.compile(
+    r"(?:(?P<ordinal>第)\s*|(?<![\d.分]))(?:(?P<minute>\d{1,3})\s*分\s*)?"
+    r"(?P<second>\d{1,5}(?:\.\d{1,3})?)\s*秒(?(ordinal)|(?=处|时))"
+    r"|(?<![\d:.])(?:(?P<hour>\d{1,2}):)?(?P<mm>\d{1,2}):(?P<ss>[0-5]\d(?:\.\d{1,3})?)(?![\d:.])"
+)
+
+
 def _supported_facts(answer, sources):
-    """Reject uncited titles, new measurements and unrelated claims even with a real ID."""
+    """Time labels must match the cited clip, not merely the retrieval window."""
+    from .video_search import time_distance
     text = unicodedata.normalize("NFKC", answer)
+    clips = [s for s in sources if (s.get("locator") or "").startswith("video[")]
+    if not clips or not _VIDEO_TIME.search(text):
+        return _supported_content(text, sources)
+    for sentence in re.split(r"[。；！？\n]", text):
+        matches = list(_VIDEO_TIME.finditer(sentence))
+        if not matches:
+            if not _supported_content(sentence, sources):
+                return False
+            continue
+        candidates = clips
+        for m in matches:
+            if m["second"] is not None:
+                at = int(m["minute"] or 0) * 60 + float(m["second"])
+            else:
+                at = int(m["hour"] or 0) * 3600 + int(m["mm"]) * 60 + float(m["ss"])
+            candidates = [c for c in candidates if time_distance(c, at) == 0]
+        # Do not let an unrelated citation supply the words or measurements of a
+        # time-bound claim. Only the explicit playback position is exempted.
+        prose = _VIDEO_TIME.sub("", sentence)
+        quotes = re.findall(r'[“「‘"]([^”」’"]+)[”」’"]', prose)
+        if not any(tokens(prose) & tokens(c["text"]) and _supported_content(prose, [c])
+                   and all(q in unicodedata.normalize("NFKC", c["text"]) for q in quotes)
+                   for c in candidates):
+            return False
+    return True
+
+
+def _supported_content(text, sources):
+    """Reject uncited titles, new measurements and unrelated claims even with a real ID."""
     originals = [unicodedata.normalize("NFKC", s["text"]) for s in sources]
     for title in re.findall(r"《([^《》]+)》", text):
         if not any(_matches_title(s, title) for s in sources) and not any(title in t for t in originals):

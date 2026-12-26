@@ -142,7 +142,7 @@ curl --fail-with-body "$AN_SHE_API/api/search" \
 
 | 方法与路径 | 访问范围和内容 |
 | --- | --- |
-| GET /api/platform/security-center | 仅主管理员。返回 storage、allowed、grants、events、tests、timestamp。仅本机联合模式的内部主管理员额外获得商用库汇总。日志、权限仅本域。 |
+| GET /api/platform/security-center | 仅主管理员。返回 storage、allowed、grants、events、tests、timestamp。本机联合模式或已部署只读汇总任务的内部主管理员可查看商用库计数。日志、权限仅本域。 |
 | GET /api/platform/project-center | 当前账号活动项目中的文件、任务与历史生成版本。共享库任务由 /workspace/library/api/jobs?offset=0 以每页 100 条补充。 |
 | POST /api/platform/project-file/{pid}/{fid}/video-match | 当前项目视频中文关键词匹配，正文 query，返回 matches |
 | GET /api/platform/project-file/{pid}/{fid}/frame-text | page 从 1 开始，对当前项目视频按秒补查画面文字 |
@@ -173,3 +173,26 @@ python tools/customer_api.py https://api.example.com ask "已收录资料中有�
 | 预览与下载 | preview、download 分别授权 | 仍需文件权限，下载原件需开通订阅 |
 
 manage 仅主管理员可用。密钥到期、撤销或账号停用时可能返回 HTTP 403「账号无效、已禁用或已到期」。请核对期限及账号状态，必要时新建密钥并更新调用方。HTTP 403「API凭据不包含此操作范围」表示缺少权限。HTTP 402 表示需开通订阅。HTTP 429 表示请求频繁，请暂停重试。
+
+## 综合平台商用客户接入
+
+使用订阅账号进入「账号设置」，创建有截止时间的 API 密钥。只勾选业务所需权限，密钥保存在客户自己的密钥管理工具中。综合平台为这类调用提供单独的地址。示例程序在未设置环境变量时会隐藏输入。
+
+```sh
+python tools/customer_api.py https://report.lijie.website/commercial/v1 me
+python tools/customer_api.py https://report.lijie.website/commercial/v1 documents
+python tools/customer_api.py https://report.lijie.website/commercial/v1 search "有限空间"
+python tools/customer_api.py https://report.lijie.website/commercial/v1 ask "有限空间作业相关条款的适用范围是什么？"
+```
+
+| 在根地址后追加的路径 | 请求方法 | 密钥范围 |
+|---|---|---|
+| /api/me | GET | 当前客户账号 |
+| /api/documents、/api/categories | GET | documents |
+| /api/search | POST | search |
+| /api/ask、/api/compose、/api/cancel-job | POST | ask |
+| /api/jobs、/api/job-result | GET | ask |
+| /api/preview、/api/page、/api/preview-status、/api/reading-guide | GET | preview，并核对文件授权 |
+| /api/download | GET | download 和下载授权 |
+
+请求头使用 `Authorization: Bearer <API密钥>`。请勿在地址栏附带密钥。仅接受商用客户账号密钥，账号、文件、套餐及额度继续由商用库校验。浏览器 Cookie 不参与客户接口认证。密钥格式缺失返回 401，需有效订阅时返回 402，密钥到期、撤销、权限不足等返回 403，未开放的路径或方法返回 404，超出频率返回 429。服务端在「审计记录」留存 API 请求日志。客户接口不提供用户管理、项目或订单操作。

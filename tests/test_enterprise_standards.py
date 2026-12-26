@@ -99,3 +99,117 @@ def test_ministry_standard_listing_follows_full_text_attachment(tmp_path, monkey
     document = result['new'][0]
     assert store.document_metadata(admin, document)['source_url'] == MEM_STANDARDS + pdf
     assert store.revision(admin, document, download=True) == responses[MEM_STANDARDS + pdf]
+
+
+def test_daily_sources_stagger_and_respect_existing_feeds(tmp_path, monkeypatch):
+    from safety_report.enterprise_regulations import DEFAULT_DAILY_SOURCES, SHANDONG_RULE, install_regulations
+    monkeypatch.delenv("ANSHE_OFFICIAL_DAILY", raising=False)
+    store = EnterpriseStore(tmp_path / 'commercial', 'commercial', b'a' * 32)
+    admin = store.auth(store.bootstrap()['token'])
+    assert store.feeds(admin) == []
+    store.save_feed(admin, '保留已停用的人工订阅', SHANDONG_RULE, enabled=False)
+    monkeypatch.setenv("ANSHE_OFFICIAL_DAILY", "1")
+    monkeypatch.setattr("safety_report.enterprise_regulations.time.time", lambda: 2000000000)
+    install_regulations(store)
+    original = store.feeds(admin)
+    assert len(original) == len(DEFAULT_DAILY_SOURCES)
+    assert next(f for f in original if f['url'] == SHANDONG_RULE)['enabled'] == 0
+    earliest = min(f['next_check'] for f in original if f['enabled'])
+    assert earliest == 2000000000
+    install_regulations(store)
+    assert store.feeds(admin) == original
+    other = EnterpriseStore(tmp_path / 'internal', 'internal', b'b' * 32)
+    other_admin = other.auth(other.bootstrap()['token'])
+    feeds = other.feeds(other_admin)
+    assert sorted(f['next_check'] for f in feeds) == [
+        earliest + 90 + 180 * i for i in range(len(DEFAULT_DAILY_SOURCES))]
+    assert {f['id'] for f in feeds}.isdisjoint(f['id'] for f in original)
+
+
+@pytest.mark.parametrize("label,expected", [("现行", "current"), ("即将实施", "upcoming"), ("废止", "repealed")])
+def test_single_edition_samr_detail_does_not_replace_with_linked_editions(label, expected):
+    from safety_report.enterprise_regulations import standard_catalog_links
+    raw = f'''<div class="page-header"><h4>示例标准</h4>
+              <span class="s-status label">国家标准</span><span class="s-status label">{label}</span></div>
+              <div>被以下标准替代</div><div><a href="/gb/search/gbDetailed?id=2">GB/T 99-2026</a></div>
+              <dl><dt>标准号</dt><dd>GB/T 99-2020</dd></dl>'''.encode()
+    url = "https://std.samr.gov.cn/gb/search/gbDetailed?id=1"
+    entries = standard_catalog_links(dict(url=url, raw=raw))
+    assert len(entries) == 1 and entries[0]['url'] == url
+    assert entries[0]['number'] == 'GB/T 99-2020' and entries[0]['validity_status'] == expected
+    assert 'GB/T 99-2026' in entries[0]['event']
+
+
+def test_government_order_resolves_exact_official_link_and_excludes_menus(tmp_path):
+    from safety_report.enterprise_regulations import MEM_LAWS, extract_document
+    store = EnterpriseStore(tmp_path, 'commercial', b'a' * 32)
+    admin = store.auth(store.bootstrap()['token'])
+    feed = store.save_feed(admin, "行政法规", MEM_LAWS, kind="listing")["id"]
+    link = "https://www.gov.cn/zhengce/content/202610/content_100000.htm"
+    detail = '202610/t20261010_100000.shtml'
+    material = {
+        MEM_LAWS: f'<a href="./{detail}">某条例<span>2026-10-10 12:12</span></a>',
+        MEM_LAWS + detail: f'<a href="https://www.gov.cn/zhengce/content/other.htm">其他文件</a>'
+                          f'<a href="{link}">某条例</a>',
+        link: '<header>登录个人中心</header><div class="trs_editor_view trs_web">'
+              '<p>某条例已经通过，现予公布，自2099年1月1日起施行。</p><p>第一条 为技术测试，禁止采集无关导航。</p></div>',
+    }
+
+    def fetch(url):
+        raw = material[url].encode()
+        return dict(url=url, raw=raw, content_type='text/html', sha256=hashlib.sha256(raw).hexdigest(), at=100)
+    result = store.poll_feed(admin, feed, fetch)
+    doc = result['new'][0]
+    assert store.document_metadata(admin, doc)['source_url'] == link
+    assert store.reading_guide(admin, doc)['status'] == 'upcoming'
+    assert '登录个人中心' not in store.snapshot(admin, store.snapshots(admin, feed)[0]['id'])['text']
+    with pytest.raises(ValueError, match='正文区'):
+        extract_document(dict(url=link, raw=b'<html><header>Login</header></html>', content_type='text/html'))
+
+
+def test_official_rules_resolve_pdf_and_deduplicate_original_and_parse(tmp_path, monkeypatch):
+    from safety_report.enterprise_regulations import MEM_RULES
+    store = EnterpriseStore(tmp_path, 'internal', b'a' * 32)
+    admin = store.auth(store.bootstrap()['token'])
+    url = MEM_RULES + '202610/t20261010_100000.shtml'
+    feed = store.save_feed(admin, '测试规章', url)['id']
+    clock = [1]
+    raw = b'%PDF-1.7' + b'x' * 10000
+    page = ('<div class="TRS_Editor">应急管理部令第1号公布，自2098年3月1日起施行。附件：测试规章</div>'
+            '<a href="./image.pdf">下载图片版</a><a href="./rule.pdf">下载文字版</a>').encode()
+    def fetch(target):
+        assert target in {url, MEM_RULES + '202610/rule.pdf'}
+        data = page if target == url else raw
+        return dict(url=target, raw=data, content_type='text/html' if target == url else 'application/pdf',
+                    sha256=hashlib.sha256(data).hexdigest(), at=clock[0])
+    text = '第一条 用于验证应急管理部规章文字版附件及正文快照的重复抓取和原文定位。'
+    calls = []
+    def parse(snapshot):
+        calls.append(snapshot['url'])
+        return text, [{'text': text, 'locator': 'page[2]'}]
+    monkeypatch.setattr('safety_report.enterprise_regulations.ministry_text_pdf', parse)
+    doc = store.poll_feed(admin, feed, fetch)['new'][0]
+    for i in (2, 3):
+        clock[0] = i
+        assert store.poll_feed(admin, feed, fetch)['updated'] == []
+    snapshots = store.snapshots(admin, feed)
+    assert len(calls) == 1 and len(snapshots) == 3
+    assert [s['changed'] for s in snapshots] == [0, 0, 1]
+    assert store.snapshot(admin, snapshots[0]['id'])['text'] == text
+    assert store.document_metadata(admin, doc)['effective_date'] == '2098-03-01'
+    assert store.revision(admin, doc, download=True) == raw
+    with store.connect() as db:
+        sizes = [r[0] for r in db.execute("SELECT length(body) FROM snapshots ORDER BY at")]
+    assert sizes[0] > 10000 and max(sizes[1:]) < 500
+
+
+def test_standard_publication_cover_dates_and_rotating_listing():
+    from safety_report.enterprise_regulations import official_interpretation, listing_candidates
+    text = "２０２６\ue011１１\ue011１０发布   ２０２８\ue011０１\ue011０１实施"
+    meta = official_interpretation(dict(raw=b'%PDF', content_type='application/pdf'), text, [])
+    assert meta['effective_date'] == '2028-01-01' and meta['publication_date'] == '2026-11-10'
+    links = ''.join(f'<a href="./202612/t20261212_{i}.shtml">标准{i}</a>' for i in range(12))
+    snapshot = dict(url=MEM_STANDARDS, raw=links.encode())
+    batches = [listing_candidates(snapshot, i) for i in range(3)]
+    assert all(len(batch) == 5 and batch[0][1] == '标准0' for batch in batches)
+    assert len({u for batch in batches for u, _ in batch}) == 12

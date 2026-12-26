@@ -1,6 +1,8 @@
 """Local open-source media adapters and server-side watermarked raster previews."""
 
-import hashlib, io, json, math, os, re, shutil, subprocess, tempfile, threading, time
+import hashlib, io, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time
+from functools import lru_cache
+from importlib.util import find_spec
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -17,7 +19,7 @@ def program(name):
         str(Path.home() / ".local/bin" / name),
         "/opt/homebrew/bin/" + name,
     ]
-    return next((str(x) for x in candidates if x and Path(x).is_file()), None)
+    return next((str(x) for x in candidates if x and Path(x).is_file() and os.access(x, os.X_OK)), None)
 
 
 def office():
@@ -145,26 +147,67 @@ def cad_source(source, out):
     return target
 
 
-def cad_text(source):
+_LARGE_CAD = 128 * 1024**2
+_cairo_import = threading.Lock()
+
+
+@lru_cache(maxsize=1)
+def _cairo_renderer():
+    # On Apple Silicon the default ctypes search does not include Homebrew.
+    # Supply only an installed Cairo directory while the native module is loaded.
+    with _cairo_import:
+        key = "DYLD_FALLBACK_LIBRARY_PATH"
+        old = os.environ.get(key)
+        if sys.platform == "darwin" and Path("/opt/homebrew/lib/libcairo.2.dylib").is_file():
+            os.environ[key] = (old or "/usr/local/lib:/usr/lib") + ":/opt/homebrew/lib"
+        try:
+            import cairosvg
+            return cairosvg
+        except (OSError, ImportError) as exc:
+            raise ValueError("图纸预览需安装 Cairo 和 CairoSVG，请管理员核对运行环境") from exc
+        finally:
+            if sys.platform == "darwin":
+                if old is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = old
+
+
+def _cad_entities(path):
     import ezdxf
 
+    if path.stat().st_size >= _LARGE_CAD:
+        # A converted DWG may expand to hundreds of MB. Iterate instead of
+        # instantiating the entire drawing, its blocks and all geometry.
+        from ezdxf.addons import iterdxf
+        types = ("TEXT", "MTEXT", "ATTRIB", "DIMENSION", "INSERT")
+        for entity in iterdxf.modelspace(path, types=types, errors="replace"):
+            # The streaming reader may also yield unpaired SEQEND markers.
+            if entity.dxftype() in types:
+                yield "Model", entity
+        return
+
+    doc = ezdxf.readfile(path, errors="replace")
+    # The modelspace already belongs to doc.layouts.
+    for block in doc.layouts:
+        for entity in block.query("TEXT MTEXT ATTRIB DIMENSION INSERT"):
+            yield block.name, entity
+
+
+def cad_text(source, checkpoint=None):
     with tempfile.TemporaryDirectory(prefix="safety-cad-") as tmp:
-        doc = ezdxf.readfile(cad_source(source, Path(tmp)))
         chunks = []
-        # Preserve modelspace/block attribution; do not assert geometric compliance from OCR.
-        for block in [doc.modelspace(), *doc.layouts]:
-            for entity in block.query("TEXT MTEXT ATTRIB DIMENSION"):
-                if entity.dxftype() == "MTEXT":
-                    text = entity.plain_text()
-                else:
-                    text = str(entity.dxf.get("text", ""))
+        for n, (layout, item) in enumerate(_cad_entities(cad_source(source, Path(tmp)))):
+            if checkpoint and n % 256 == 0:
+                checkpoint()
+            for entity in item.attribs if item.dxftype() == "INSERT" else (item,):
+                text = (entity.plain_text() if entity.dxftype() == "MTEXT"
+                        else str(entity.dxf.get("text", "")))
                 if text.strip() and text.strip() != "<>":
-                    chunks.append(
-                        {
-                            "text": text,
-                            "locator": f"CAD/{block.name}/entity[{entity.dxf.handle}]",
-                        }
-                    )
+                    chunks.append({
+                        "text": text,
+                        "locator": f"CAD/{layout}/entity[{entity.dxf.handle}]",
+                    })
         return chunks
 
 
@@ -320,8 +363,6 @@ def video_text(source, checkpoint=None, progress=None, stats=None):
                 ],
                 300,
             )
-            import sys
-
             location = Path(
                 os.environ.get(
                     "ENTERPRISE_ASR_MODEL",
@@ -336,6 +377,7 @@ def video_text(source, checkpoint=None, progress=None, stats=None):
                 process = subprocess.Popen(
                     [
                         sys.executable,
+                        "-X", "utf8",
                         "-m",
                         "safety_report.enterprise_asr",
                         str(audio),
@@ -363,7 +405,7 @@ def video_text(source, checkpoint=None, progress=None, stats=None):
                         except subprocess.TimeoutExpired:
                             process.kill()
                             process.wait()
-            chunks.extend(json.loads(output.read_text()))
+            chunks.extend(json.loads(output.read_text(encoding="utf-8")))
     stats.update(ocr=sum("/frame-ocr" in c["locator"] for c in chunks),
                  subtitles=sum("/subtitle[" in c["locator"] for c in chunks),
                  speech=sum("/asr" in c["locator"] for c in chunks))
@@ -590,7 +632,7 @@ def preview(source, page=1):
                 return im.copy(), count
         if ext in {".dwg", ".dxf"}:
             converted = cad_source(source, folder)
-            if ext == ".dwg" and converted.stat().st_size >= 128 * 1024**2:
+            if ext == ".dwg" and converted.stat().st_size >= _LARGE_CAD:
                 if page != 1:
                     raise ValueError("大型 DWG 仅提供单页简化总览")
                 from .enterprise_cad import overview
@@ -598,7 +640,7 @@ def preview(source, page=1):
             import ezdxf
             from ezdxf.addons.drawing import RenderContext, Frontend, layout, config
             from ezdxf.addons.drawing.svg import SVGBackend
-            import cairosvg
+            cairosvg = _cairo_renderer()
 
             drawing = ezdxf.readfile(converted)
             backend = SVGBackend()
@@ -696,44 +738,33 @@ def preview(source, page=1):
 
 
 def capabilities():
+    # The HTTP status endpoint should not load inference models.
+    try:
+        _cairo_renderer()
+        cad = find_spec("ezdxf") is not None
+    except ValueError:
+        cad = False
+    engine = office()
+    models = Path(os.environ.get("ENTERPRISE_MODELS_DIR",
+                                Path(__file__).resolve().parent.parent / ".enterprise/models"))
+    speech = Path(os.environ.get("ENTERPRISE_ASR_MODEL", models / "whisper-small"))
+    recognition = Path(os.environ.get("SAFETY_OCR_MODELS_DIR", models / "rapidocr"))
     return {
-        "office": bool(office()),
-        "cad_dwg": bool(program("dwg2dxf")),
+        "office": bool(engine and os.access(engine, os.X_OK)),
+        "cad_dwg": bool(cad and program("dwg2dxf")),
         "video": bool(program("ffmpeg") and program("ffprobe")),
-        "asr": (
-            Path(
-                os.environ.get(
-                    "ENTERPRISE_ASR_MODEL",
-                    str(
-                        Path(__file__).resolve().parent.parent
-                        / ".enterprise/models/whisper-small"
-                    ),
-                )
-            )
-            / "model.bin"
-        ).is_file(),
-        "ocr": all(
-            (
-                Path(
-                    os.environ.get(
-                        "SAFETY_OCR_MODELS_DIR",
-                        str(
-                            Path(__file__).resolve().parent.parent
-                            / ".enterprise/models/rapidocr"
-                        ),
-                    )
-                )
-                / n
-            ).is_file()
-            for n in [
-                "PP-OCRv6_det_small.onnx",
-                "PP-OCRv6_rec_small.onnx",
-                "ch_ppocr_mobile_v2.0_cls_mobile.onnx",
-            ]
+        "asr": find_spec("faster_whisper") is not None and all(
+            (speech / name).is_file() for name in ("model.bin", "config.json", "tokenizer.json")
         ),
-        "pdf": True,
-        "images": True,
-        "cad_dxf": True,
+        "ocr": find_spec("rapidocr") is not None and all(
+            (recognition / name).is_file() for name in (
+                "PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx",
+                "ch_ppocr_mobile_v2.0_cls_mobile.onnx",
+            )
+        ),
+        "pdf": all(find_spec(name) is not None for name in ("pypdf", "pypdfium2")),
+        "images": all(name in Image.registered_extensions() for name in IMAGES),
+        "cad_dxf": cad,
     }
 
 

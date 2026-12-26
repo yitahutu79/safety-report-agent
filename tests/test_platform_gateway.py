@@ -420,3 +420,32 @@ def test_test_router_does_not_grant_other_realm(tmp_path, monkeypatch, realm, ot
             server.shutdown()
             thread.join()
             p.close()
+
+
+def test_customer_api_v1_uses_only_commercial_customer_keys(commercial_gateway):
+    import time
+    platform, port, _ = commercial_gateway
+    store = platform.stores["commercial"]
+    assert request(port, 'POST', '/api/register', json.dumps(SIGNUP))[0] == 201
+    _, headers, _ = request(port, 'POST', '/api/login', json.dumps(dict(SIGNUP, realm='commercial')))
+    cookie = {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
+    prefix = '/commercial/v1/api/'
+    assert request(port, 'GET', prefix+'me', **cookie)[0] == 401
+    payload = json.dumps(dict(scopes=['search','ask'], label='验收', expires=time.time()+3600))
+    status, _, key = request(port, 'POST', '/workspace/library/api/api-keys', payload, **cookie)
+    assert status == 200
+    auth = {'Authorization': 'Bearer ' + key['token']}
+    assert request(port, 'GET', prefix+'me', **auth)[2]['role'] == 'customer'
+    query = json.dumps({'query': '有限空间'})
+    assert request(port, 'POST', prefix+'search', query, **auth)[0] == 200
+    assert request(port, 'POST', prefix+'ask', query, **auth)[0] == 402
+    assert request(port, 'GET', prefix+'documents', **auth)[0] == 403
+    assert request(port, 'GET', prefix+'users', **auth)[0] == 404
+    assert request(port, 'GET', prefix+'search', **auth)[0] == 404
+    admin = store.auth(admin_token(platform, 'commercial'))
+    admin_key = store.create_api_key(admin, '后台', ['search'], time.time()+3600)
+    assert request(port, 'GET', prefix+'me', Authorization='Bearer '+admin_key['token'])[0] == 403
+    assert any(r['action'] == 'api_request' for r in store.audit_export(admin)['rows'])
+    assert request(port, 'POST', '/workspace/library/api/revoke-key',
+                   json.dumps({'id':key['id']}), **cookie)[0] == 200
+    assert request(port, 'GET', prefix+'me', **auth)[0] == 403
