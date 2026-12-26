@@ -845,6 +845,35 @@ header > button {
   color: var(--ink);
   background: var(--soft);
 }
+.regulation-search form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  margin: 14px 0 8px;
+  gap: 8px;
+}
+.regulation-search input { min-width: 0; width: 100%; }
+.regulation-links { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 6px 0; }
+.regulation-search strong { display: block; margin: 3px 0; }
+.regulation-search .actions { flex-wrap: wrap; }
+.regulation-search .hint { font-size: 13px; max-width: none; }
+#regulation-matches {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+}
+.regulation-search .regulation-results {
+  max-height: min(60vh, 580px);
+  overflow: auto;
+  padding-right: 8px;
+}
+.regulation-search .regulation-results li { padding: 12px 0; }
+.regulation-search .regulation-results p { font-size: 14px; }
+@media (max-width: 680px) {
+  .regulation-search form { grid-template-columns: minmax(0, 1fr) auto; }
+  .regulation-search input { grid-column: 1 / -1; }
+  .regulation-search .regulation-results li { grid-template-columns: minmax(0, 1fr); }
+}
 .regulation-picker {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

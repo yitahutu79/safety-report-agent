@@ -369,6 +369,80 @@ function table(headers, rows) {
 function action(name, text, id = "", cls = "") {
   return `<button type="button" data-action="${name}" data-id="${esc(id)}" class="${cls}">${esc(text)}</button>`;
 }
+function mountRegulationSearch(el) {
+  el.insertAdjacentHTML("afterbegin", `<section class="panel regulation-search">
+    <h2>搜索法规与标准</h2>
+    <form role="search" aria-label="搜索法规与标准">
+      <input type="search" aria-label="法规名称、编号或关键词" aria-describedby="regulation-privacy"
+        name="query" placeholder="输入法规名称、标准编号或关键词，如有限空间" maxlength="160" required autocomplete="off">
+      <button type="submit" class="primary" value="local">查本库</button>
+      <button type="submit" value="online">联网搜索政府网站</button>
+    </form>
+    <p class="hint" id="regulation-privacy">回车只查本库和来源目录。联网会将输入的关键词发送到国务院政策文件库和可用的 Yahoo、DuckDuckGo 搜索服务，请只填公开信息。</p>
+    <div id="regulation-matches" aria-live="polite" hidden></div>
+  </section>`);
+  const form = el.querySelector(".regulation-search form");
+  const target = form.parentElement.querySelector("#regulation-matches");
+  const field = form.elements.namedItem("query");
+  let request;
+  function resetSearch() {
+    request?.abort();
+    request = null;
+    target.replaceChildren();
+    target.hidden = true;
+    target.removeAttribute("aria-busy");
+    state.regulationMatches = [];
+    for (const b of form.querySelectorAll("button")) b.disabled = false;
+  }
+  resetSearch();
+  field.oninput = resetSearch;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const query = field.value.trim();
+    const online = event.submitter?.value === "online";
+    if (request) return;
+    if (!query) { field.focus(); return; }
+    const controller = request = new AbortController();
+    for (const b of form.querySelectorAll("button")) b.disabled = true;
+    target.hidden = false;
+    target.setAttribute("aria-busy", "true");
+    target.textContent = online ? "正在查找政府网站及本库资料…" : "正在查询本库…";
+    try {
+      const data = await api("/api/regulation-search", {query, online}, false, controller.signal);
+      if (!form.isConnected || request !== controller) return;
+      state.regulationMatches = data.results;
+      const origins = {library:"本库已审核", directory:"官方目录", government:"国务院政策文件库", web:"政府网站"};
+      const link = (url, title) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)} ↗</a>`;
+      const rows = data.results.map((item, i) => {
+        const name = item.url ? link(item.url, item.name) : esc(item.name);
+        const host = item.url ? " · " + new URL(item.url).hostname : "";
+        const preview = item.document_id ? action("preview-regulation", "预览", item.document_id) : "";
+        const feed = item.url ? action("subscribe-candidate", item.subscribed ? "检查更新" : "加入并检查", "result-" + i) : "";
+        return `<li><div><span class="hint">${esc(origins[item.origin] + host)}</span>
+          ${item.origin === "library" || item.validity_status !== "unknown" ? status(item.validity_status) : ""}
+          <strong>${name}</strong>${item.summary ? `<p>${esc(item.summary)}</p>` : ""}</div>
+          <div class="actions">${preview}${feed}</div><span class="candidate-feedback" role="status"></span></li>`;
+      }).join("");
+      target.innerHTML = `<h3>${esc(query)} · ${data.results.length} 条</h3>
+        <p class="hint">已检索 ${esc(data.providers.join("、"))}</p>
+        ${data.warnings.map(w => `<p>${esc(w)}</p>`).join("")}
+        ${data.online ? `<div class="regulation-links">
+          ${data.search_links.map(s => link(s.url, "在" + s.name + "中查看")).join("")}
+          ${link("https://www.baidu.com/s?wd=" + encodeURIComponent(query + " site:gov.cn"), "用百度查政府网站")}
+        </div>` : ""}
+        ${data.online ? '<p class="hint">联网结果仅供核对。加入后会检查原页，新增和修订的内容须审核后才能用于问答。</p>' : ""}
+        ${rows ? `<ul class="regulation-results" aria-label="法规搜索结果" tabindex="0">${rows}</ul>` : `<p>未找到匹配项。可缩短关键词${online ? "，或直接查看政府原站" : "，或点击联网搜索政府网站"}。</p>`}`;
+    } catch (error) {
+      if (request === controller) target.textContent = "搜索未完成，请重试。" + error.message;
+    } finally {
+      if (request === controller) {
+        request = null;
+        target.removeAttribute("aria-busy");
+        for (const b of form.querySelectorAll("button")) b.disabled = false;
+      }
+    }
+  };
+}
 function modal(title, html) {
   if (previewRequest) releasePreview();
   $("#detail-title").textContent = title;
@@ -888,7 +962,7 @@ const views = {
         (f) =>
           `<tr><td class="filename">${esc(f.name)}<small><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">打开政府来源</a></small></td><td>${({listing: "法规发布目录", standard_catalog: "标准目录", document: "单份法规"})[f.kind] || "官方来源"}</td><td>${f.last_checked ? esc(date(f.last_checked)) : "尚未检查"}</td><td>${f.error ? esc(f.error) : f.enabled ? "已启用" : "已停用"}<small>${f.next_check ? esc(date(f.next_check)) : "等待首次调度"}</small></td><td><div class="actions">${action("check-feed", "立即检查", f.id)}${action("snapshots", "结果 / 快照", f.id)}${action("edit-feed", "编辑", f.id)}</div></td></tr>`,
       ),
-    )}<section class="panel"><h2>可直接添加的官方来源</h2>${recommendations.map((r, i) => `<p>${esc(r.name)} · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">政府原页</a> ${action("add-recommended-feed", "添加每日检查", i)}</p>`).join("")}<h2>适合建立的公开知识</h2><p>按业务选择安全生产法律、工贸重大事故隐患标准、危险化学品和有限空间规章，以及项目适用的地方文件。国家标准平台可能只公开目录或受版权限制，不能将目录摘要当作标准全文。</p><p class="hint">添加完整政府目录 URL 可发现新法规；每轮最多检查20个相关链接，未能取得全文时保留失败原因。来源白名单固定为 HTTPS 政府域名。</p></section>`;
+    )}<details class="panel"><summary>查看全部官方来源与推荐目录</summary>${recommendations.map((r, i) => `<p>${esc(r.name)} · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">政府原页</a> ${action("add-recommended-feed", "添加每日检查", i)}</p>`).join("")}<h2>适合建立的公开知识</h2><p>按业务选择安全生产法律、工贸重大事故隐患标准、危险化学品和有限空间规章，以及项目适用的地方文件。国家标准平台可能只公开目录或受版权限制，不能将目录摘要当作标准全文。</p><p class="hint">添加完整政府目录 URL 可发现新法规；每轮最多检查20个相关链接，未能取得全文时保留失败原因。来源白名单固定为 HTTPS 政府域名。</p></details>`;
     if (window.ANSHE_EMBEDDED) {
       const options = (items, offset) => items.map((topic, index) =>
         `<option value="${offset + index}">${esc(topic.title)}</option>`).join("");
@@ -912,6 +986,7 @@ const views = {
       };
     }
     state.feeds = feeds;
+    mountRegulationSearch(el);
   },
   async users(el) {
     const users = state.users = await api("/api/users");
@@ -968,7 +1043,7 @@ const views = {
       audit_export:"导出审计", project_view:"查看项目", project_change:"更新项目", report_export:"导出报告",
       job_submit:"提交任务",job_cancel:"请求取消任务",job_cancelled:"任务已取消",job_completed:"任务完成",job_failed:"任务失败",job_result:"查看任务结果",
       plan_save:"保存套餐",order_create:"创建订单",transfer_submit:"提交付款说明",transfer_reject:"退回核账",payment_confirmed:"确认付款",subscription_required:"需开通订阅",
-      feed_save:"保存法规来源",feed_check:"检查法规更新",feed_fallback:"使用备用法规来源",official_repeal:"标记废止",snapshot_read:"读取快照",view_regulation_updates:"查看法规更新",
+      regulation_search:"搜索法规与标准",feed_save:"保存法规来源",feed_check:"检查法规更新",feed_fallback:"使用备用法规来源",official_repeal:"标记废止",snapshot_read:"读取快照",view_regulation_updates:"查看法规更新",
       encrypted_backup:"加密备份",encrypted_restore:"恢复备份",category_save:"保存分类",category_delete:"删除分类",message_create:"提交留言",message_reply:"回复留言",
       model_config:"配置模型",notice_publish:"发布公告",organization_create:"创建组织",organization_member_create:"添加组织成员",
       account_enable:"恢复账号",account_disable:"停用账号"
@@ -1964,21 +2039,32 @@ const actions = {
       if (stillSelected()) target.textContent = "查找未完成：" + error.message;
     }
   },
+  "preview-regulation": async (id) => {
+    state.docs = await api("/api/documents");
+    if (!state.docs.some(d => d.id === id)) throw Error("此条目已更新，请重新搜索。");
+    await showPreview(id);
+  },
   "subscribe-candidate": async (id, button) => {
-    const candidate = state.regulationCandidates[Number(id)];
+    const match = id.startsWith("result-")
+      ? state.regulationMatches[Number(id.slice(7))] : state.regulationCandidates[Number(id)];
+    if (!match?.url) throw Error("请重新搜索官方来源。");
+    const candidate = {name: match.name, url: match.url, kind: match.kind || "document"};
     const feedback = button.closest("li").querySelector(".candidate-feedback");
     try {
       const existing = state.feeds.find((feed) => feed.url === candidate.url);
+      feedback.textContent = "正在提交检查…";
       const saved = existing || await api("/api/feeds", candidate);
-      if (!existing) state.feeds.push({...candidate, id: saved.id});
+      if (!existing) state.feeds.push({...candidate, id: saved.id, enabled: true});
       await api("/api/check-feed", {id: saved.id});
       const link = document.createElement("a");
       link.href = "#jobs";
       link.textContent = "查看任务中心";
-      feedback.replaceChildren(document.createTextNode("已提交检查 · "), link);
+      const note = existing && !existing.enabled ? "已提交单次检查，原订阅仍停用" : "已提交检查";
+      feedback.replaceChildren(document.createTextNode(note + " · "), link);
       button.hidden = true;
     } catch (error) {
-      feedback.textContent = "提交未完成：" + error.message;
+      feedback.textContent = (state.feeds.some(feed => feed.url === candidate.url)
+        ? "来源已存在，检查未提交。请重试。" : "未添加来源。") + error.message;
     }
   },
   "new-feed": () => feedForm(),

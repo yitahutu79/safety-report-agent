@@ -951,6 +951,14 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                             )
                         }
                     )
+                if path == "/api/regulation-search" and post:
+                    from .enterprise_regulation_search import search_regulations
+
+                    store.admin(u)
+                    online = v.get("online", False)
+                    if online is True and self.limited(("regulation-search", u["id"]), 12, 60):
+                        return self.reply({"error": "联网搜索频繁，请稍后再试或先查本库"}, 429)
+                    return self.reply(search_regulations(store, u, v.get("query"), online=online))
                 if path == "/api/regulation-topics" and not post:
                     store.admin(u)
                     from .public_research import recommendations

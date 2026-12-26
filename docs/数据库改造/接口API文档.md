@@ -80,6 +80,7 @@
 | /api/jobs、/api/job-result、/api/cancel-job | GET/GET/POST | 当前账号任务；id读取加密暂存的已完成结果；id停止 |
 | /api/evaluate | POST | k、cases:[{query,relevant_documents:[文件ID]}]；返回文档级Precision/Recall@K和MRR |
 | /api/feeds、/api/check-feed、/api/feed-recommendations | GET/POST、POST、GET | name/url/kind/enabled/feed_id；id立即检查；官方来源推荐 |
+| /api/regulation-search | POST | 主管理员查本域已审核公开法规和来源目录。提交 `{"query":"有限空间","online":false}`，关键词 1 至 160 字。仅布尔值 true 启动外部搜索，每位管理员每分钟最多 12 次联网。返回 results、providers、warnings、online、search_links。结果含来源、链接、订阅状态和文档编号，搜索本身不订阅、不入库。 |
 | /api/regulation-topics | GET | 主管理员查看法规主题和库内更新线索 |
 | /api/snapshots、/api/snapshot | GET | feed_id列表；id安全文本快照，不执行上游HTML |
 | /api/users、/api/account、/api/role | GET/POST、POST、POST | 用户CRUD中的创建/列表/禁用/期限/角色；部门受限 |

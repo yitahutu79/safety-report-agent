@@ -64,6 +64,29 @@ def endpoint(s, **kwargs):
         t.join()
 
 
+def test_regulation_search_http_defaults_to_local_and_handles_partial_results(store, monkeypatch):
+    from safety_report import enterprise_regulation_search
+
+    s, admin, token = store
+    query = "工贸企业重大事故隐患判定标准"
+    called = []
+
+    def online(term):
+        called.append(term)
+        return [], [], ["搜索服务暂不可用"]
+
+    monkeypatch.setattr(enterprise_regulation_search, "_online", online)
+    with endpoint(s) as request:
+        path = "/api/regulation-search"
+        result = request(path, token, {"query": query})
+        assert not called and not result["online"] and result["results"]
+        assert not s.feeds(admin)
+        result = request(path, token, {"query": query, "online": True})
+        assert called == [query] and result["online"] and result["search_links"]
+        assert result["warnings"] == ["搜索服务暂不可用"] and result["results"]
+        assert not s.feeds(admin)
+
+
 def test_password_login_reset_logout_and_disabled(store):
     s, a, key = store
     s.set_password(a, a["id"], "manager", "SecurePassword_123")

@@ -93,10 +93,19 @@ def decompress_response(data):
     return data
 
 
-def search(query):
+def search(query, *, backends=None, timeout=10):
     # Same maintained search dependency as GPT Researcher's Duckduckgo retriever.
     from ddgs import DDGS
-    return list(DDGS(timeout=10).text(query+' site:gov.cn', max_results=6))
+    options = {}
+    if backends is not None:
+        # An unrecognised DDGS backend silently selects auto. Never broaden a
+        # caller's explicitly disclosed list of third-party search engines.
+        from ddgs.engines import ENGINES
+        enabled = [name for name in backends if name in ENGINES['text']]
+        if not enabled:
+            raise ImportError("DDGS 未启用指定的搜索服务")
+        options['backend'] = ','.join(enabled)
+    return list(DDGS(timeout=timeout).text(query+' site:gov.cn', max_results=6, **options))
 
 
 def root(data):

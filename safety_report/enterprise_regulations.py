@@ -64,7 +64,7 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             raise
 
 
-def fetch_official(url):
+def fetch_official(url, *, json_response=False, timeout=25):
     for _ in range(4):
         p = official_url(url)
         addresses = {
@@ -76,6 +76,7 @@ def fetch_official(url):
         ):
             raise ValueError("政府来源解析到非公网地址，已阻止")
         connection = PinnedHTTPS(p.hostname, sorted(addresses)[0])
+        connection.timeout = timeout
         try:
             connection.request(
                 "GET",
@@ -83,7 +84,7 @@ def fetch_official(url):
                 headers={
                     "User-Agent": "SafetyKnowledgeUpdater/1.0",
                     "Accept-Encoding": "identity",
-                    "Accept": "text/html,application/pdf,text/plain",
+                    "Accept": "application/json" if json_response else "text/html,application/pdf,text/plain",
                 },
             )
             r = connection.getresponse()
