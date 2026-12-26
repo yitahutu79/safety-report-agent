@@ -56,7 +56,8 @@
 | /api/login、/api/logout、/api/me | POST/POST/GET | username/password；撤销会话；本人信息 |
 | /api/password、/api/model | POST、GET/POST | 本人改密需提供当前密码，首次设置和管理员代设参见本文末节。主账户可配置独立内网模型 |
 | /api/status | GET | 当前realm、适配器状态、模型/支付配置状态 |
-| /api/documents、/api/categories | GET、GET/POST | 筛选q/department/status/classification/category_id；分类name/parent_id/category_id |
+| /api/documents、/api/categories | GET、GET/POST | 筛选q/department/status/classification/category_id；分类 name/parent_id/category_id。主管理员新建时省略 category_id，修改时传入原 ID。修改时省略 parent_id 保持上级，空字符串移到根目录 |
+| /api/category-delete | POST | 主管理员传 category_id 删除空分类。子分类、文档、套餐、有效订阅及待付款或待核账订单仍引用该分类时拒绝删除 |
 | /api/bulk-update、/api/export-files | POST | files数组按明确ID批量更新（1—10份）；主管理员ids导出ZIP（1—20份、合计200MB） |
 | /api/upload-video | POST | 仅内部管理员或本部门管理员。查询参数 name、department、可选 id，二进制请求体，须提供 Content-Length，最大 512000000 字节。202 返回解析任务编号，进度及统计见 /api/jobs |
 | /api/upload | POST | name、content_base64、department、classification、可选id更新、metadata；<=200MB；返回任务ID |
@@ -75,7 +76,7 @@
 | /api/offboard | POST | 内部域，传员工 id。返回 grants、sessions、keys、jobs 回收数量。部门管理员限本部门普通员工 |
 | /api/history、/api/compare、/api/rollback | GET/GET/POST | id；before/after；id/revision恢复成新修订 |
 | /api/metadata | GET/POST | id及来源/版本/状态/适用范围；写入形成新修订待审 |
-| /api/search、/api/ask、/api/compose | POST | query、filters(ids/category_id/department/classification/filename/extension/industry/validity/match)，compose.task为summary/interpret/plan；async为true时持久任务 |
+| /api/search、/api/ask、/api/compose | POST | query、filters(ids/category_id/department/classification/filename/extension/industry/validity/match)，compose.task 可选 summary、interpret、plan、summary_joint、plan_joint；async为true时持久任务 |
 | /api/jobs、/api/job-result、/api/cancel-job | GET/GET/POST | 当前账号任务；id读取加密暂存的已完成结果；id停止 |
 | /api/evaluate | POST | k、cases:[{query,relevant_documents:[文件ID]}]；返回文档级Precision/Recall@K和MRR |
 | /api/feeds、/api/check-feed、/api/feed-recommendations | GET/POST、POST、GET | name/url/kind/enabled/feed_id；id立即检查；官方来源推荐 |
@@ -94,6 +95,20 @@
 | /api/statistics、/api/notices、/api/messages | GET、GET/POST、GET/POST | 实际统计、公告与本人留言；/api/reply-message为主账户回复 |
 
 API scope：search、ask、preview、download、documents、manage。scope只收窄账号权限，不能凭download scope越过文件授权。错误400表示参数/依赖等可修正问题，403权限/期限/来源不符合，429限流。后台长任务失败原因在operations记录中，不用反复盲点提交。
+
+### 综合编写、视频批次与运营统计
+
+在综合平台，资料库接口加前缀 `/workspace/library`。`POST /api/compose` 选择 `summary_joint` 或 `plan_joint` 始终返回 202 和任务编号。服务必须已配置本地模型。`query` 为 1—1000 字，`filters.ids` 为 2—20 个不重复的本域文档编号。按每份文件消耗一次检索配额，其余筛选条件保留。仅处理允许读取原文的已启用资料，编写预案时跳过效力未确认的法规。
+
+```json
+{"task":"summary_joint","async":true,"query":"按主题归纳依据与待补充材料","filters":{"ids":["替换为文档编号甲","替换为文档编号乙"]}}
+```
+
+- `GET /api/job-result?id=任务编号` 返回 `selected_count`、`matched_count`、`sections_total` 与 `documents`。综合模式中每个元素对应一节，包含 `heading`、`paragraphs`、`sources`、`missing` 和 `validity_warnings`。各节引用在本节内解析。`method=exact_names` 表示按清单全称对照。首节保存前可能没有可读结果。
+- `GET /api/jobs` 的完成信息包括 `sections_completed` 和 `sections_with_text`。读取结果时再次核对当前权限、修订和法规状态。`POST /api/cancel-job` 传 `id` 停止后续编写，保留已完成节。
+- 内部混合批次最多 10 个文件。前端将视频按文件顺序逐个发送到 `POST /api/upload-video`，更新时带原文件 ID。非视频文件新建用 `/api/upload`，批量修订用 `/api/bulk-update`。每个视频一个独立任务，非视频合计最多 200 MB。跨请求的批次不做整体回滚。
+- `GET /api/statistics` 通过 `active_accounts`、`active_today` 返回累计及北京时间当日的去重活跃账号。`search_requests`、`ask_requests`、`compose_requests` 分别统计请求。`questions` 统计实际问答取材。`answers` 统计未拦截结果，`blocked_answers` 统计拦截次数。`text_answers` 和 `missing_answers` 仅对新增日志区分有正文与仅缺口。
+- 法规解读的 `emergency_matches[].documents[]` 保留 `id/name/revision`，新增 `match_type`、`keyword`、`locator`、`excerpt`。仅文件名匹配时 `match_type=title`，不返回正文摘录。
 
 ### 订阅订单和收款
 

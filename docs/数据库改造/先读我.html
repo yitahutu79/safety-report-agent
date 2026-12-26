@@ -14,6 +14,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <div class="layout"><nav aria-label="说明目录"><a href="#deliverables">七项交付物</a><a href="#password-recovery">登录、改密与找回</a><a href="#public-dec26">公网实测与待验</a><a href="#files-dec26">七类文件本机验收</a><a href="#answers-dec26">问答复测记录</a><a href="#feeds-dec26">法规日更记录</a><a href="#billing-dec26">订阅计费复测</a><a href="#realm-summary">独立部署双库概览</a><a href="#use">操作与截图</a><a href="#platform">综合平台说明</a><a href="#acceptance">整体验收与签字</a><a href="#scope">需求实施对照</a><a href="#architecture">系统架构图</a><a href="#database">数据库设计与技术</a><a href="#isolation">双库隔离</a><a href="#deploy">部署手册</a><a href="#environment">环境配置</a><a href="#api">接口 API</a><a href="#tests">功能测试记录</a><a href="#security">安全测试记录</a></nav><article><section id="deliverables"><h1 id="deliverables-开发交付物清单">开发交付物清单</h1>
 <p><strong>第一次使用</strong>　请先看<a href="#password-recovery">登录、修改密码和邮箱找回</a>。使用公网测试站可直接在浏览器登录，安装本地版需单独创建账号。</p>
 <p>首次查看建议先读<a href="#public-dec26">12 月 26 日公网功能验收记录</a>，其中区分了公开测试站、独立临时库和本机复测。</p>
+<p>新功能的操作步骤见<a href="#use">操作手册</a>，可查阅待审法规筛选、批量视频、分类管理、综合总结与九章预案的流程。复测范围和局限见<a href="#tests">功能测试报告</a>。</p>
 <p>本包为安设智编综合平台的开发测试交付。解压后打开「先读我.html」。下表按《数据库需求清单》第九节列出交付文件。</p>
 <div class="table-wrap"><table>
 <thead>
@@ -129,6 +130,9 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <p><strong>2026 年 12 月 26 日 · <a href="https://report.lijie.website/">安设智编测试站</a> · 暂不签署整体验收</strong></p>
 <p>本轮在测试站用企业内部主管理员和新注册的订阅用户做了实际操作。功能修订依次为 <code>6c548ec</code>、<code>b0228c1</code>、<code>42018a4</code>、<code>dbbed0e</code>、<code>702f710</code>。表中标为临时库的操作使用独立数据目录，不计入正式账号的网页操作。后续签字请使用<a href="#acceptance">逐项验收表</a>。</p>
 <p><strong>演示前先看两件事。</strong> 两个库各有 19 份法规原文待审，普通订阅用户当前能检索到的公共资料为 0 份。商用主管理员需在商用域核对原文、版本和适用范围，再启用确认可发布的资料。内部审核不替代商用审核。演示收银台请在查看收款码后点击「取消付款」，不要转账。</p>
+<h2 id="public-dec26-当晚升级复测">当晚升级复测</h2>
+<p>22 时 38 分将功能版本 <code>7c516c1</code> 部署至测试站。更新前两个资料队列均空闲，各有 19 份公开法规待审。服务重启后内部、商用服务及汇总定时器均在运行。此次未变更法规审核状态。</p>
+<p>用既有免费订阅测试账号验证双账号类型、登录、资料管理、知识问答、任务中心、账号设置、组合检索请求和退出。问答页有「多文档综合总结」和「多文档应急预案 · 按章编写」，切换后显示选材要求。普通订阅测试账号可见的公共资料为 0 份，未在公网验证付费后的多文档生成质量。添加、维护分类和视频批次等新操作在本机临时库测试，见<a href="#tests">功能测试报告</a>。</p>
 <h2 id="public-dec26-九项标准与证据">九项标准与证据</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -294,7 +298,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <h3 id="public-dec26-复测环境与参考记录">复测环境与参考记录</h3>
 <ul>
 <li>使用 Mac 上的 Chrome 操作公网，包含小窗口及 Windows 浏览器标识的界面复测。Windows 实机和实际扫码支付仍待验证。</li>
-<li>本机全量自动化回归 515 项通过，独立企业环境 180 项通过。两组范围重叠，均无失败、报错或跳过。执行命令见<a href="#tests">功能测试报告</a>。</li>
+<li>本机全量自动化回归 546 项通过，独立企业环境 205 项通过。两组范围重叠，均无失败、报错或跳过。执行命令见<a href="#tests">功能测试报告</a>。</li>
 <li><a href="#files-dec26">七类文件本机实测</a>与<a href="#answers-dec26">问答首次结果及复测</a>保留本机样本、错误及修复后的差异。</li>
 <li><a href="#feeds-dec26">每日法规更新</a>、<a href="#realm-summary">双库统计</a>和<a href="#environment">环境配置手册</a>说明如何核验对应设置。</li>
 </ul></section><section id="files-dec26"><h1 id="files-dec26-七类文件本机验收简报">七类文件本机验收简报</h1>
@@ -614,7 +618,11 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <pre><code class="language-sh">.venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_spreadsheet_qa.py tests/test_enterprise_*.py
 .venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_video_qa_lookup.py tests/test_enterprise_media_adapters.py tests/test_spreadsheet_qa.py
 </code></pre>
-<p>PDF 文书类型、DWG 图名及位置、复合条文问题仍需使用不同措辞重复验证。应分别记录检索命中、答案正确性和引用支持情况。</p></section><section id="feeds-dec26"><h1 id="feeds-dec26-法规与标准每日更新验收记录">法规与标准每日更新验收记录</h1>
+<p>PDF 文书类型、DWG 图名及位置、复合条文问题仍需使用不同措辞重复验证。应分别记录检索命中、答案正确性和引用支持情况。</p>
+<h2 id="answers-dec26-追加的定向问题与开放式编写">追加的定向问题与开放式编写</h2>
+<p>在本机用授权的四类文件完成 10 道定向题。首次 9 道通过，平面图问法中加入“标注的是”这一表达后，修订版本 10 道均通过。用单文件、最多 8 条候选、关键词与精确定位，不启用向量模型，也不调用生成模型。正向题核对关键词、排除词和原文位置集合，另有 1 道空缺题。这批题用于回归，不能外推成用户真实问答的准确率或召回率。</p>
+<p>复测工具为 <code>tools/evaluate_grounded_qa.py</code>。用独立企业环境 Python 启动，传入 <code>--root</code> 指向本机授权资料目录，最后一个参数为私有测试用例 JSON。字段格式见脚本顶部。交付包不含公司原件或本机题目路径。</p>
+<p>开放式生成另有同日双文档总结及九章预案测试，结果和失误见<a href="#tests">功能测试报告</a>。清单逐项比对时，仅在内部文档中存在明确列举和名称列、全称有交集并且本轮证据覆盖各份资料时采用规则对照。涉及数量、分析和专业判断的问题继续走模型和人工复核。</p></section><section id="feeds-dec26"><h1 id="feeds-dec26-法规与标准每日更新验收记录">法规与标准每日更新验收记录</h1>
 <p>2026 年 12 月 26 日，覆盖《数据库需求清单》第三部分。分别记录本机联网实测、独立临时库中的模拟变化和公网两域首轮结果。</p>
 <h2 id="feeds-dec26-本机首次联网实测">本机首次联网实测</h2>
 <div class="table-wrap"><table>
@@ -708,7 +716,35 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <p>同日核对公网内部域和商用域。每域 6 个日更来源，修复并复跑后失败数均为 0，各保留 21 份快照、19 份待审原文。两域独立采集，均未代为审批。普通订阅账号当前看不到这些待审条目。</p>
 <p>山东来源在服务器曾发生超时。该条目在主地址超时时可改用<a href="https://www.sd.msa.gov.cn/attach/0/ff6807104df9491e9e466e4de20f6283.pdf">山东海事局发布的同版 PDF</a>，核对标题、省政府令第 341 号和末条，保存实际来源与快照。下一次计划时间已核对，尚无连续多日运行结果。</p>
 <h2 id="feeds-dec26-待复核范围">待复核范围</h2>
-<p>尚未完成跨日持续运行观察、全国各省市来源覆盖、受限标准全文授权与逐条效力核验。官网不可用、缺少静态正文或版式变化可能导致条目缺失。未经人工确认的内容不得用于确定性合规结论。</p></section><section id="billing-dec26"><h1 id="billing-dec26-订阅计费和企业席位复测">订阅、计费和企业席位复测</h1>
+<p>尚未完成跨日持续运行观察、全国各省市来源覆盖、受限标准全文授权与逐条效力核验。官网不可用、缺少静态正文或版式变化可能导致条目缺失。未经人工确认的内容不得用于确定性合规结论。</p>
+<h2 id="feeds-dec26-新增可订阅的地方目录">新增可订阅的地方目录</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>目录</th>
+<th>本机首次读取的条目数</th>
+<th>首条正文解析段数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://yjt.fujian.gov.cn/zwgk/zcfg/flfggz/">福建省应急管理厅</a></td>
+<td>20</td>
+<td>129</td>
+</tr>
+<tr>
+<td><a href="https://yjglj.gz.gov.cn/zwgk/zcwj/flfg/">广州市应急管理局</a></td>
+<td>20</td>
+<td>198</td>
+</tr>
+<tr>
+<td><a href="https://yjgl.sz.gov.cn/zwgk/xxgkml/zcfgjjd/zcfg/">深圳市应急管理局</a></td>
+<td>10</td>
+<td>6</td>
+</tr>
+</tbody>
+</table></div>
+<p>以上为本机读取公开目录并抽取首条正文的结果。已将入口加入推荐目录。是否启用订阅由各域管理员决定，未在公网自动新增订阅或发布资料。仍需核对具体条款、目录更新周期、效力状态和各地覆盖范围。</p></section><section id="billing-dec26"><h1 id="billing-dec26-订阅计费和企业席位复测">订阅、计费和企业席位复测</h1>
 <p>2026 年 12 月 26 日。公网核对了未付款订单的自然超时。套餐、续费、成员授权、支付通知与人工核款在本机临时商用库模拟。本轮未发生真实转账，未连接官方商户或支付沙箱。</p>
 <h2 id="billing-dec26-公网实测-未付款订单">公网实测 · 未付款订单</h2>
 <p>测试订单显示 30 分钟倒计时。根据服务器返回的时间，创建后约 29 分 32 秒仍为待支付，约 30 分 10 秒时已超时取消。两次检查之间没有支付或手动取消操作。实际状态切换的精确秒数未观测。重新登录核对时，订单行显示「超时已取消」，没有付款操作，账号仍为免费版。收款码展示及取消操作见<a href="#public-dec26">公网验收记录</a>。</p>
@@ -852,10 +888,10 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <p>如需不收款体验，商用主管理员可在「账号与权限」找到未订阅的免费版客户，点「调整期限」设置将来的到期时间。此操作不改变订单状态，也不计作付费收入。</p>
 <h2 id="use-资料上传审核与分类">资料上传、审核与分类</h2>
 <p><img alt="资料管理" src="assets/files-desktop.png" /></p>
-<p>点击“上传资料”，可一次选多份文件。默认属于内部公司资料；公开法规在内部实例也可单独归类。选择部门并提交后，会到“任务中心”查看排队、失败和完成结果。普通资料每批最多 10 份、合计 200 MB。内部视频单次上传一份，单个不超过 512 MB、最长 2 小时。</p>
+<p>点击“上传资料”，可一次选多份文件。默认属于内部公司资料；公开法规在内部实例也可单独归类。选择部门并提交后，会到“任务中心”查看排队、失败和完成结果。每批可混选 1—10 份文档和内部视频。非视频文件合计最多 200 MB，每个视频最多 512 MB、最长 2 小时。视频按顺序传输，分别建立任务。</p>
 <p><img alt="上传界面" src="assets/upload-desktop.png" /></p>
-<p>入库后先待审核。回到资料管理，<strong>想选哪几份就勾哪几份</strong>，可批量审核、移分类、授权、下架或移回收站。下架/删除后不能继续参与新问答；恢复后需重新审核。更新按钮上传新版本，不覆盖历史。新版仍待审核。批量更新时先勾选资料，再选择与之同名的新版文件，每批1—10份、合计200MB；重名资料需单独确认。主管理员可勾选1—20份原件导出ZIP，其他角色不能批量导出。</p>
-<p>主账户可建分类及上级分类。部门管理员只能处理本部门资料、建立/管理本部门员工。未授权员工看不到资料，不能因为知道ID就打开。</p>
+<p>入库后先待审核。回到资料管理，<strong>想选哪几份就勾哪几份</strong>，可批量审核、移分类、授权、下架或移回收站。下架/删除后不能继续参与新问答；恢复后需重新审核。更新按钮上传新版本，不覆盖历史。新版仍待审核。批量更新时先勾选资料，再选择与之同名的新版文件，文件数量与上传大小限制相同。重名资料需单独确认。提交中断时先核对任务中心。同一窗口重试会跳过已收到入队确认的文件，关闭窗口不会撤销已提交的任务。主管理员可勾选1—20份原件导出ZIP，其他角色不能批量导出。</p>
+<p>主账户点「管理分类 → 编辑」可改名或更换上级。删除只适用于空分类。有子分类、文件（含回收站）、关联套餐、有效订阅或未结订单时，系统会提示原因。部门管理员只能处理本部门资料、建立/管理本部门员工。未授权员工看不到资料，不能因为知道ID就打开。</p>
 <p>对外商用实例只接受政府来源的公开法规。自己上传的内容须与服务端取得的政府原件一致；Word转换版不一定与原站PDF字节一致，这时请直接使用法规更新中的政府正文抓取。贴一个网址不能把公司文件变成公开资料。</p>
 <h2 id="use-报告项目资料增量更新">报告项目资料增量更新</h2>
 <p>在「报告编制 → 继续补充项目资料」上传新增文件，点击「读取新增资料并更新信息」。进度只计实际需要解析的文件，按钮下方可查解析、复用、结构化提取与检索向量变动数量。移除或停用文件后再次点击，系统移除对应检索片段，保留其他资料的解析结果。项目资料和资料与知识中心仍按各自的权限和用途处理。</p>
@@ -863,7 +899,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <h2 id="use-视频上传分析与问答">视频上传、分析与问答</h2>
 <p>建议先在内部资料库测试。仅为一个报告提供素材时，也可在项目中导入，无需同时上传到两个入口。</p>
 <ol>
-<li>内部管理员进入「资料与知识中心 → 上传资料」，单独选择一个 MP4、MOV、MKV、AVI、WebM 或 M4V 视频，类别选「公司内部资料」，提交本地解析任务。</li>
+<li>内部管理员进入「资料与知识中心 → 上传资料」，选取一个或多个 MP4、MOV、MKV、AVI、WebM 或 M4V 视频，类别选「公司内部资料」，提交本地解析任务。</li>
 <li>在「任务中心」查看进度。系统用 FFmpeg 定时抽帧，RapidOCR 识别画面文字和画面内字幕，独立文本字幕按时间码提取，本机 Whisper 转写音轨。任务完成后分别显示帧数和片段数。没有独立字幕轨时仍可能识别出画面里的字幕。</li>
 <li>在已完成的任务或资料列表点「视频解析明细」。需要原文读取权限。左边显示原画面，右边选择「全部抽帧」核对采样点，也可分别选择「画面文字」「独立字幕」「语音转写」。在视频内搜索一句短语，点击对应时间，再点「从这里播放」核对声音和字幕。抽到但没有识别出文字的画面仍可查看，不参与文字检索。</li>
 <li>回到资料列表，勾选该视频并点击「审核启用」。其他人需要使用时再配置文件权限。仅 AI 问答的账号无法打开视频原画面。</li>
@@ -881,7 +917,9 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <p><img alt="知识加工及风险核对" src="assets/knowledge-interpretation.png" /></p>
 <p>水印与页面防复制/打印是使用约束和追责手段，不能阻止操作系统截屏、拍照或所有技术复制。</p>
 <h3 id="use-在原件旁核对法规">在原件旁核对法规</h3>
-<p>上传时选择「公开法规标准」。系统按规则提取场景、合规要求和条款定位，红色标出禁止，黄色标出必须，蓝色标出其他要求。预案匹配会列出建议类型及当前库已启用、本人可预览、文件名含对应关键词的预案。没有可见文件时只显示建议类型。行业和场景标签是核对线索，仍需结合条款适用范围判断。</p>
+<p>上传时选择「公开法规标准」。系统按规则提取场景、合规要求和条款定位，红色标出禁止，黄色标出必须，蓝色标出其他要求。系统从已启用的预案文件名和预案分类中寻找候选。可读取正文时，优先展示匹配的场景词、位置和短原文。仅能预览时只做文件名匹配。没有可见文件时只显示建议类型。行业和场景标签是核对线索，仍需结合条款适用范围判断。</p>
+<p>有法规待审时，管理员可以点「只看待审法规」。先点「知识加工」核对来源、版本和效力，按需修改。点「审核启用」前确认勾选范围。切换此筛选会清空当前勾选。内部与商用两域需分别审核。</p>
+<p><img alt="查看待审法规及核对入口" src="assets/review-rules.png" /></p>
 <p>在「资料与知识中心」按「法规效力」筛选。点法规文件名，桌面端右侧自动显示行业、适用范围、约束条款、风险核对和预案匹配。展开「原文分项」逐项核对出处。下图显示第三条下的三项，旁边的 body 编号对应 Word 原文段落。规则提取可能遗漏，仍需核对原件。</p>
 <p><img alt="真实法规 Word 文件与解读侧栏" src="assets/reading-guide.png" /></p>
 <p><img alt="展开第三条下的三项和来源定位" src="assets/reading-guide-items.png" /></p>
@@ -892,7 +930,16 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <p>在知识中心选择检索范围。可展开「高级筛选与全文检索」，组合分类、部门、文件名、后缀、行业和效力状态。点「仅检索资料」可查完整短语，或用空格输入需在同一片段出现的多个词。生成回答时保留筛选条件，使用智能检索。</p>
 <p>选择任务、分类及问题，点击「生成有依据的回答」。例如输入“《工贸企业重大事故隐患判定标准》第一条说明了什么？”。单条定位时请使用完整标题及条号。每段下方显示资料名、位置和识别到的条号。没有可核验的条号时只显示定位信息。可展开来源详情。生成中可点击「停止本次回答」。</p>
 <p>核对规则会拦截部分虚构编号、数值、标题和正反含义不一致的内容。规则也可能漏判或误拦同义改写，请对照原文复核。</p>
-<p>批量处理时展开“指定多份资料”，勾选文件，再选择资料总结、条款解读或应急预案草稿。系统逐份处理、分别暂存，任务页可查看已完成结果或停止后续任务。不要把多个文件的大段全文一次发给模型。</p>
+<h3 id="use-将多份资料合成一份草稿">将多份资料合成一份草稿</h3>
+<ol>
+<li>进入「知识问答」，选共享知识库。当前项目范围仍用于项目问答和检索。若资料只在个人项目中，需先经授权纳入内部库并审核。</li>
+<li>在「任务」选「多文档综合总结」或「多文档应急预案 · 按章编写」。勾选 2—20 份本人可复用的已启用资料。预案只使用已标为现行且在有效期内的法规。其他筛选条件仍生效。</li>
+<li>填写主题和范围，点「开始综合编写」。例如“核对资料清单与补充问题中的物料名称，按表分别列出同名项和待核对项”。每份文件计一次问答检索。能明确对照的清单和表格会按全称匹配，界面标注是否调用了生成模型。</li>
+<li>在「任务中心」查看进度。总结分为主题与范围、主要事实与依据、差异与待核实事项。预案沿用九章试用结构。每节独立保存，可中途停止，已保存部分仍可查看。</li>
+<li>打开「查看已完成结果」，核对选中、检索命中和正文引用的资料数量，逐节展开来源。无正文的部分请看缺口提示。资料换版、下架或授权改变后，旧结果可能不再显示。结果仅供审核，不会自动写入项目或生成可下载版本。</li>
+</ol>
+<p><img alt="多文档综合总结的任务和选择区，已遮盖资料名称" src="assets/joint-summary.png" /></p>
+<p>如需分开处理文件，改选「资料总结 · 逐份」「条款解读」或「应急预案片段 · 逐份」，展开「指定多份资料」并勾选文件。每份单独暂存。</p>
 <p>只有AI问答权限的资料不会显示原文列表，后台仍可作为已授权问答证据。问答不能代替现行法规适用性审查、专业判断或正式预案签发。OCR/ASR及模型可能错误，应展开出处核对原件。</p>
 <h2 id="use-法规更新与结果">法规更新与结果</h2>
 <p><img alt="法规更新" src="assets/knowledge-desktop.png" /></p>
@@ -993,7 +1040,9 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <p>当前界面时间及每日额度按北京时间展示/结算；存储时间为UTC时间戳。macOS 双击「停止工作台.command」结束服务。Windows脚本与Linux部署配置提供给后续目标平台验证，未声称在本机验证了其他操作系统。</p>
 <h2 id="use-大型-dwg-图纸查看">大型 DWG 图纸查看</h2>
 <p>在资料与知识中心点击图纸的「预览」。转换后的 DXF 达到 128 MiB 时，工作台显示单页简化总览，可通过「放大 / 还原」查看局部。首次打开需等待转换，同一版本再次打开可复用加密缓存。每次请求都会核对权限并添加水印。</p>
-<p>简化总览用于定位图幅。模型空间的线条、曲线、文字、图块和图层可见性可能与原件有差异，不用于核对尺寸或判定合规。需要审图时请使用授权 CAD 原件或设计单位导出的 PDF。</p></section><section id="platform"><h1 id="platform-安设智编综合平台">安设智编综合平台</h1>
+<p>简化总览用于定位图幅。模型空间的线条、曲线、文字、图块和图层可见性可能与原件有差异，不用于核对尺寸或判定合规。需要审图时请使用授权 CAD 原件或设计单位导出的 PDF。</p>
+<h2 id="use-运行概况中的问答与编写统计">运行概况中的问答与编写统计</h2>
+<p>今日活跃账号按北京时间自然日去重。检索、提问和编写请求按调用次数计，问答与编写检索按取材次数计。综合编写一次可以读取多份资料、返回多个章节。查看「含正文」「仅缺口提示」和「已拦截回答」时，请注意旧日志不能补拆正文和缺口两种结果。</p></section><section id="platform"><h1 id="platform-安设智编综合平台">安设智编综合平台</h1>
 <p><a href="#password-recovery">登录、修改密码与邮箱找回图解</a>适用于内部与订阅账号。已登录用户可直接用当前密码改密。忘记密码时需使用本域已验证的邮箱。</p>
 <p>macOS 双击根目录的「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。访问 <a href="http://127.0.0.1:8765/">本机工作台</a>。已安装报告环境和企业库环境的开发机由同一个启动器管理后台服务。</p>
 <p>登录时选择「企业内部账号」或「订阅账号」，使用对应的登录名和密码。初始化凭证只在尚未设置密码时使用。企业内部主管理员登录后，原有项目、模板、草稿和版本仍从原项目目录读取。其他账号拥有自己的报告项目目录。</p>
@@ -1235,7 +1284,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tr>
 <tr>
 <td>四 私有问答</td>
-<td>本机模型、授权后检索、来源与条款编号核验、筛选、批量处理</td>
+<td>本机模型、授权后检索、来源与条款编号核验、筛选、逐份处理、跨文件综合总结和九章预案草稿</td>
 <td>双方确认的专业题库、人工对照与准确率</td>
 </tr>
 <tr>
@@ -1326,8 +1375,8 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tr>
 <tr>
 <td>自定义分类/批量维护</td>
-<td>parent_id分类树、批量上传/授权/审核/移动/下架/软删除/恢复</td>
-<td>按文档归属逐一校验，整批预校验失败不部分越权提交</td>
+<td>分类树改名、移动和受保护的删除，视频和文档混选上传/授权/审核/移动/下架/软删除/恢复</td>
+<td>每个任务独立鉴权。跨请求批次可能部分入队，需按任务中心确认</td>
 </tr>
 <tr>
 <td>私有RAG与筛选</td>
@@ -1341,8 +1390,8 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tr>
 <tr>
 <td>批量总结/条款解读/预案草稿</td>
-<td>按文档执行并加密暂存，每份单独证据预算；完成部分可查看</td>
-<td>资料不全不补造联系人、现场条件；不是专业人员签发的正式预案</td>
+<td>支持逐份编写、综合总结、清单同名对照、九章预案，按节加密暂存并重新核验访问条件</td>
+<td>需核对原文与主体，长文档可能漏检，草稿须由专业人员审核</td>
 </tr>
 <tr>
 <td>任务进度/停止</td>
@@ -1361,7 +1410,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tr>
 <tr>
 <td>行业/风险/强制条款/预案匹配</td>
-<td>预览时自动显示标签、适用范围、约束条款及分项、风险提示与预案类别</td>
+<td>预览时自动显示标签、适用范围、约束条款及分项、风险提示与可见预案的正文场景、标题匹配和定位</td>
 <td>原文定位保留，属于规则提炼与建议，不冒充完整法律意见或专业合规结论</td>
 </tr>
 <tr>
@@ -1386,7 +1435,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tr>
 <tr>
 <td>审计/统计/公告/留言</td>
-<td>IP/UA/请求/读取/管理审计、CSV 全量快照和 JSON 游标导出、HMAC日志链、付费账号与续费及 API 调用统计</td>
+<td>IP/UA/请求/读取/管理审计、CSV 全量快照和 JSON 游标导出、HMAC日志链、活跃账号、问答缺口、编写请求、付费续费和 API 调用统计</td>
 <td>留存不自动清理，支持超过90天。旧请求未区分使用的凭据类型，单独的 API 使用量从新日志累计</td>
 </tr>
 <tr>
@@ -1585,7 +1634,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <tr>
 <td>operations/job_inputs/job_results</td>
 <td>actor、kind、state、progress、timestamps；AES任务参数和结果</td>
-<td>排队、进度、取消、逐份暂存</td>
+<td>排队、进度、取消、按文档或章节暂存。读取时复核各节所用资料的版本与权限</td>
 </tr>
 <tr>
 <td>plans</td>
@@ -2186,7 +2235,12 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <tr>
 <td>/api/documents、/api/categories</td>
 <td>GET、GET/POST</td>
-<td>筛选q/department/status/classification/category_id；分类name/parent_id/category_id</td>
+<td>筛选q/department/status/classification/category_id；分类 name/parent_id/category_id。主管理员新建时省略 category_id，修改时传入原 ID。修改时省略 parent_id 保持上级，空字符串移到根目录</td>
+</tr>
+<tr>
+<td>/api/category-delete</td>
+<td>POST</td>
+<td>主管理员传 category_id 删除空分类。子分类、文档、套餐、有效订阅及待付款或待核账订单仍引用该分类时拒绝删除</td>
 </tr>
 <tr>
 <td>/api/bulk-update、/api/export-files</td>
@@ -2281,7 +2335,7 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <tr>
 <td>/api/search、/api/ask、/api/compose</td>
 <td>POST</td>
-<td>query、filters(ids/category_id/department/classification/filename/extension/industry/validity/match)，compose.task为summary/interpret/plan；async为true时持久任务</td>
+<td>query、filters(ids/category_id/department/classification/filename/extension/industry/validity/match)，compose.task 可选 summary、interpret、plan、summary_joint、plan_joint；async为true时持久任务</td>
 </tr>
 <tr>
 <td>/api/jobs、/api/job-result、/api/cancel-job</td>
@@ -2366,6 +2420,17 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 </tbody>
 </table></div>
 <p>API scope：search、ask、preview、download、documents、manage。scope只收窄账号权限，不能凭download scope越过文件授权。错误400表示参数/依赖等可修正问题，403权限/期限/来源不符合，429限流。后台长任务失败原因在operations记录中，不用反复盲点提交。</p>
+<h3 id="api-综合编写视频批次与运营统计">综合编写、视频批次与运营统计</h3>
+<p>在综合平台，资料库接口加前缀 <code>/workspace/library</code>。<code>POST /api/compose</code> 选择 <code>summary_joint</code> 或 <code>plan_joint</code> 始终返回 202 和任务编号。服务必须已配置本地模型。<code>query</code> 为 1—1000 字，<code>filters.ids</code> 为 2—20 个不重复的本域文档编号。按每份文件消耗一次检索配额，其余筛选条件保留。仅处理允许读取原文的已启用资料，编写预案时跳过效力未确认的法规。</p>
+<pre><code class="language-json">{&quot;task&quot;:&quot;summary_joint&quot;,&quot;async&quot;:true,&quot;query&quot;:&quot;按主题归纳依据与待补充材料&quot;,&quot;filters&quot;:{&quot;ids&quot;:[&quot;替换为文档编号甲&quot;,&quot;替换为文档编号乙&quot;]}}
+</code></pre>
+<ul>
+<li><code>GET /api/job-result?id=任务编号</code> 返回 <code>selected_count</code>、<code>matched_count</code>、<code>sections_total</code> 与 <code>documents</code>。综合模式中每个元素对应一节，包含 <code>heading</code>、<code>paragraphs</code>、<code>sources</code>、<code>missing</code> 和 <code>validity_warnings</code>。各节引用在本节内解析。<code>method=exact_names</code> 表示按清单全称对照。首节保存前可能没有可读结果。</li>
+<li><code>GET /api/jobs</code> 的完成信息包括 <code>sections_completed</code> 和 <code>sections_with_text</code>。读取结果时再次核对当前权限、修订和法规状态。<code>POST /api/cancel-job</code> 传 <code>id</code> 停止后续编写，保留已完成节。</li>
+<li>内部混合批次最多 10 个文件。前端将视频按文件顺序逐个发送到 <code>POST /api/upload-video</code>，更新时带原文件 ID。非视频文件新建用 <code>/api/upload</code>，批量修订用 <code>/api/bulk-update</code>。每个视频一个独立任务，非视频合计最多 200 MB。跨请求的批次不做整体回滚。</li>
+<li><code>GET /api/statistics</code> 通过 <code>active_accounts</code>、<code>active_today</code> 返回累计及北京时间当日的去重活跃账号。<code>search_requests</code>、<code>ask_requests</code>、<code>compose_requests</code> 分别统计请求。<code>questions</code> 统计实际问答取材。<code>answers</code> 统计未拦截结果，<code>blocked_answers</code> 统计拦截次数。<code>text_answers</code> 和 <code>missing_answers</code> 仅对新增日志区分有正文与仅缺口。</li>
+<li>法规解读的 <code>emergency_matches[].documents[]</code> 保留 <code>id/name/revision</code>，新增 <code>match_type</code>、<code>keyword</code>、<code>locator</code>、<code>excerpt</code>。仅文件名匹配时 <code>match_type=title</code>，不返回正文摘录。</li>
+</ul>
 <h3 id="api-订阅订单和收款">订阅订单和收款</h3>
 <p>综合平台使用已登录的订阅主账号同源会话，下面的示例路径带 <code>/workspace/library</code>。独立资料库使用登录凭据，去掉该前缀。对接客户的专用 API 网关不开放订单路由。公网测试只验证下单、查看码图、关闭后继续及未付款取消。<strong>请勿向真实收款码转账，也不要发送已付款提醒。</strong></p>
 <p>先调用 <code>GET /workspace/library/api/status</code> 检查 <code>payments_configured</code>、<code>payment_channels</code> 和 <code>alipay_sandbox</code>，用 <code>GET /workspace/library/api/plans</code> 取得可用套餐。以下请求体按 JSON 提交。将示例中的 <code>&lt;订单号&gt;</code> 替换为创建订单响应中的 <code>id</code>。</p>
@@ -2629,7 +2694,7 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 </table></div>
 <p>独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。参数有误或验证码失效返回 400，身份校验失败返回 401 或 403，请求过频可返回 429，未配置发信服务返回 503。错误说明在 error 字段。验证码、密码和授权码不得记入客户端日志。</p></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
 <h2 id="tests-2026-12-26-最新结果">2026-12-26 最新结果</h2>
-<p><a href="#public-dec26">12 月 26 日公网功能验收记录</a>记录了从注册、入库、预览、版本恢复到订单取消的实际结果。另有<a href="#files-dec26">本机七类文件</a>和<a href="#answers-dec26">问答复测</a>。自动化回归两组分别为 515 项和 180 项通过，覆盖范围有重叠，未合并计数。两组均无跳过或失败。</p>
+<p><a href="#public-dec26">12 月 26 日公网功能验收记录</a>记录了从注册、入库、预览、版本恢复到订单取消的实际结果。另有<a href="#files-dec26">本机七类文件</a>和<a href="#answers-dec26">问答复测</a>。自动化回归两组分别为 546 项和 205 项通过，覆盖范围有重叠，未合并计数。两组均无跳过或失败。</p>
 <pre><code class="language-sh">.venv/bin/python -m pytest -o addopts='' -q --disable-warnings
 .venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_enterprise*.py tests/test_platform_gateway.py tests/test_security_summary.py tests/test_spreadsheet_qa.py tests/test_knowledge_qa.py tests/test_video_qa_lookup.py
 node --check web/platform.js
@@ -2637,6 +2702,49 @@ node --check web/registration.js
 node --check web/app.js
 node --check web/enterprise.js
 </code></pre>
+<h2 id="tests-多文档编写与资料管理复测">多文档编写与资料管理复测</h2>
+<p>代码版本 7c516c1。以下是隔离临时库中的开发验证，未更改线上审核结论。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>核验对象</th>
+<th>方法及结果</th>
+<th>仍需复核</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>多文档预案</td>
+<td>取授权资料中的应急救援预案全文和批准书及执行部门签署页。用本机 Ollama 的 <code>threshold-ministral-3b:q4-k-m</code> 逐章处理。任务用时约 154 秒，两份均有命中，九章均有正文、来源和待核对项</td>
+<td>仅核对结构、引用定位和状态。未逐句确认事实，不能据此认定预案可签发</td>
+</tr>
+<tr>
+<td>名称对照</td>
+<td>两份真实 Word 中，一份列原辅料用量，另一份列待提供的说明书。初次综合编写仅一节有正文。修复表题与表格排序后，小模型仍曾把“除锈剂”缩写为“锈剂”。新增全称比对后，复测三节均有出处，问题清单第 5 号内容块列 6 项，表格第 6 和第 15 号内容块中共命中 5 个全称，“除锈剂”单列待核对</td>
+<td>此例采用确定性比对，未调用生成模型。不同企业的同名项不能直接视为同一产品。无命中仅描述当前片段</td>
+</tr>
+<tr>
+<td>暂存、停止与授权</td>
+<td>用受控模型验证逐节保存、取消保留、换版与权限回收、无关章节不调用模型、引用错误不发布。浏览器提交三节总结并打开结果，显示两份来源</td>
+<td>受控模型用于验证任务流转，不评价文风</td>
+</tr>
+<tr>
+<td>混合批次</td>
+<td>浏览器一次选取同一授权视频 18—21 秒字幕测试片段的两份副本和一份真实 PDF。每段视频显示 3 张抽帧、3 帧画面文字、1 段字幕、2 段转写。三份文件入库后同名批量修订，任务结果依次为 v1 和 v2</td>
+<td>分别验证视频请求、普通文档请求及批量更新。还需多部长视频和慢网络测试</td>
+</tr>
+<tr>
+<td>资料管理</td>
+<td>浏览器核对新建、改名、删除空分类，打开待审法规筛选再返回，以及运行概况中的活跃账号。自动测试覆盖父级变更、循环、占用保护、套餐关联与审计分类</td>
+<td>历史日志未记录正文与缺口分类，不能补算</td>
+</tr>
+<tr>
+<td>预案关联</td>
+<td>分别验证正文场景词、标题、预案子分类、权限与修订变更，匹配结果不写回公开法规元数据</td>
+<td>场景匹配仅用于推荐查阅，不能自动认定适用性</td>
+</tr>
+</tbody>
+</table></div>
 <h2 id="tests-账号及交互复测">账号及交互复测</h2>
 <p>在临时库启动综合平台和两套资料服务，浏览器通过真实接口操作企业内部账号和免费订阅账号。用模拟收件箱分别完成绑定、改密、重登、申请找回、重设和再次登录。两域均通过。SMTP 传输使用模拟服务，尚待真实收信。公网复测仅使用临时订阅账号改密，未改主管理员密码。</p>
 <p>全片预览操作中发现小窗口的播放按钮可能被裁切。修订布局后用 Chrome 在五种嵌入区域尺寸下检查按钮可见并可点击，最小为 328 × 410。公网视频原片、独立字幕测试副本和版本恢复见<a href="#public-dec26">公网功能验收</a>。<a href="#billing-dec26">计费复测</a>列明自然超时和模拟支付的不同证据。</p>
