@@ -50,3 +50,23 @@ CREATE INDEX catalog_repeal_events ON audit(id DESC, target) WHERE action='offic
 CREATE INDEX snapshot_url ON snapshots(url,at);
 
 CREATE UNIQUE INDEX users_username ON users(username) WHERE username IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS recovery_emails(
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    email_tag BLOB NOT NULL UNIQUE, masked TEXT NOT NULL, verified_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recovery_challenges(
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK(purpose IN ('bind','reset')),
+    email_tag BLOB NOT NULL, nonce BLOB NOT NULL, code_tag BLOB NOT NULL,
+    sent_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(user_id,purpose)
+);
+CREATE TRIGGER IF NOT EXISTS invalidate_recovery
+AFTER UPDATE OF username,password,disabled,offboarded_at,archived_at,role ON users
+BEGIN
+    DELETE FROM recovery_challenges WHERE user_id=NEW.id;
+    DELETE FROM recovery_emails WHERE user_id=NEW.id
+      AND (NEW.offboarded_at<>0 OR NEW.archived_at<>0 OR NEW.password IS NULL
+           OR NEW.username IS NOT OLD.username);
+END;

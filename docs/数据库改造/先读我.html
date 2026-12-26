@@ -4,14 +4,15 @@
 <style>
 :root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#17283b;font:16px/1.85 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 header{padding:40px max(24px,calc((100vw - 1260px)/2));background:#142c43;color:#fff}header p{color:#dbe7f0;max-width:850px}h1{line-height:1.4}h2,h3{line-height:1.55;margin-top:2em}a{color:#105b93;text-decoration:underline;text-underline-offset:3px}header a{color:#fff}
-.layout{max-width:1320px;margin:auto;display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;padding:30px 24px}nav{position:sticky;top:24px;align-self:start}nav a{display:block;padding:10px 12px;margin:3px 0;background:white;border:1px solid #d9e1e8;border-radius:6px;font-size:14px}
+.layout{max-width:1320px;margin:auto;display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;padding:30px 24px}nav{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto}nav a{display:block;padding:10px 12px;margin:3px 0;background:white;border:1px solid #d9e1e8;border-radius:6px;font-size:14px}
 article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px;border:1px solid #d9e1e8;border-radius:10px;scroll-margin-top:16px}section>h1{font-size:28px;border-bottom:1px solid #d9e1e8;padding-bottom:18px}img{display:block;max-width:100%;height:auto;border:1px solid #d9e1e8;border-radius:6px;margin:24px 0}pre{padding:18px;background:#eef3f6;overflow:auto;font-size:13px}code{overflow-wrap:anywhere}p code,li code{background:#eef3f6;padding:2px 4px;border-radius:3px}table{border-collapse:collapse;min-width:600px;width:100%;font-size:14px}td,th{padding:10px 12px;border:1px solid #ccd7e0;vertical-align:top;text-align:left}th{background:#eaf0f4}.table-wrap{overflow:auto;margin:20px 0}.tag{display:inline-block;font-size:13px;background:#dbe9f4;color:#183e5d;padding:3px 10px;border-radius:4px}button{border:1px solid #dbe7f0;padding:9px 14px;background:#fff;color:#17283b;border-radius:5px;cursor:pointer;font:inherit}footer{padding:12px 24px 40px;text-align:center;color:#4a6072}
-@media(max-width:760px){.layout{display:block;padding:16px}nav{position:static;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:20px}nav a{margin:0}section{padding:18px}header{padding:24px}section>h1{font-size:24px}}
+@media(max-width:760px){.layout{display:block;padding:16px}nav{position:static;max-height:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:20px}nav a{margin:0}section{padding:18px}header{padding:24px}section>h1{font-size:24px}}
 @media print{body{background:white;font-size:11pt}header{background:white;color:#17283b;padding:0}header p{color:#17283b}header button,nav{display:none}.layout{display:block;padding:0}section{padding:0;border:0;page-break-before:always}img{max-height:24cm;object-fit:contain}pre{white-space:pre-wrap}table{min-width:0;font-size:9pt}.table-wrap{overflow:visible}}
 </style></head><body><header><span class="tag">本机开发测试版 · 2026-12-26</span>
 <h1>安设智编 · 使用、技术与验收说明</h1><p>本包供开发协作、演示和样本验证。报告、知识与账号使用 8765 综合入口，内外库按各自账号和存储运行。截图供操作对照。</p>
 <button type="button" onclick="window.print()">打印 / 另存为PDF</button></header>
-<div class="layout"><nav aria-label="说明目录"><a href="#deliverables">七项交付物</a><a href="#public-dec26">公网实测与待验</a><a href="#files-dec26">七类文件本机验收</a><a href="#answers-dec26">问答复测记录</a><a href="#feeds-dec26">法规日更记录</a><a href="#realm-summary">独立部署双库概览</a><a href="#use">操作与截图</a><a href="#platform">综合平台说明</a><a href="#acceptance">整体验收与签字</a><a href="#scope">需求实施对照</a><a href="#architecture">系统架构图</a><a href="#database">数据库设计与技术</a><a href="#isolation">双库隔离</a><a href="#deploy">部署手册</a><a href="#environment">环境配置</a><a href="#api">接口 API</a><a href="#tests">功能测试记录</a><a href="#security">安全测试记录</a></nav><article><section id="deliverables"><h1 id="deliverables-开发交付物清单">开发交付物清单</h1>
+<div class="layout"><nav aria-label="说明目录"><a href="#deliverables">七项交付物</a><a href="#password-recovery">登录、改密与找回</a><a href="#public-dec26">公网实测与待验</a><a href="#files-dec26">七类文件本机验收</a><a href="#answers-dec26">问答复测记录</a><a href="#feeds-dec26">法规日更记录</a><a href="#billing-dec26">订阅计费复测</a><a href="#realm-summary">独立部署双库概览</a><a href="#use">操作与截图</a><a href="#platform">综合平台说明</a><a href="#acceptance">整体验收与签字</a><a href="#scope">需求实施对照</a><a href="#architecture">系统架构图</a><a href="#database">数据库设计与技术</a><a href="#isolation">双库隔离</a><a href="#deploy">部署手册</a><a href="#environment">环境配置</a><a href="#api">接口 API</a><a href="#tests">功能测试记录</a><a href="#security">安全测试记录</a></nav><article><section id="deliverables"><h1 id="deliverables-开发交付物清单">开发交付物清单</h1>
+<p><strong>第一次使用</strong>　请先看<a href="#password-recovery">登录、修改密码和邮箱找回</a>。使用公网测试站可直接在浏览器登录，安装本地版需单独创建账号。</p>
 <p>首次查看建议先读<a href="#public-dec26">12 月 26 日公网功能验收记录</a>，其中区分了公开测试站、独立临时库和本机复测。</p>
 <p>本包为安设智编综合平台的开发测试交付。解压后打开「先读我.html」。下表按《数据库需求清单》第九节列出交付文件。</p>
 <div class="table-wrap"><table>
@@ -70,9 +71,63 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li>完整解压，将「交付清单.json」中的版本和文件摘要记入交接记录。按照部署手册启动，用独立测试账号核对内部和商用入口。</li>
 <li>将复测证据填入<a href="#acceptance">整体验收与签字记录</a>。最终签字使用双方确认的服务器、代表样本、测试账号和支付环境。</li>
 </ol>
-<p>上述命令对应离线向量测试版。精简源码版请替换为随包校验文件名。离线向量版随包提供中文向量模型，需保留隐藏目录 .enterprise/models。问答、OCR、语音模型及运行凭据由部署管理员另行准备。</p></section><section id="public-dec26"><h1 id="public-dec26-公网功能验收记录">公网功能验收记录</h1>
+<p>上述命令对应离线向量测试版。精简源码版请替换为随包校验文件名。离线向量版随包提供中文向量模型，需保留隐藏目录 .enterprise/models。问答、OCR、语音模型及运行凭据由部署管理员另行准备。</p></section><section id="password-recovery"><h1 id="password-recovery-登录修改密码和邮箱找回">登录、修改密码和邮箱找回</h1>
+<p><strong>已经登录，想换密码？</strong> 保存报告后，打开「账号设置 → 登录与找回密码 → 修改密码」。此操作不依赖邮箱。忘记密码时才需要通过已验证的邮箱找回。</p>
+<h2 id="password-recovery-选择登录入口">选择登录入口</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>使用方式</th>
+<th>怎样进入</th>
+<th>账号从哪里来</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>在浏览器试用</td>
+<td>打开<a href="https://report.lijie.website/">安设智编公网测试站</a></td>
+<td>内部用户选择「企业内部账号」，使用管理员分配的账号。体验订阅服务请选择「订阅账号」或「注册订阅账号」。演示请勿实际转账。</td>
+</tr>
+<tr>
+<td>Mac 或 Windows 运行本地版</td>
+<td>按<a href="#deploy">部署手册</a>安装依赖，双击「启动工作台.command」或「启动工作台-Windows.cmd」，进入本机 8765 工作台</td>
+<td>首次设置由本机启动器引导。每次独立安装各自管理账号，公网账号和项目不会自动复制过来。</td>
+</tr>
+<tr>
+<td>公司部署</td>
+<td>打开公司发放的工作台地址</td>
+<td>使用该部署相应账号类型的登录名与密码。初始凭证仅供首次设置或受邀用户登录，由部署管理员单独发放。</td>
+</tr>
+</tbody>
+</table></div>
+<p>本包不含通用管理员密码。即使两个账号登录名相同，内部账号和订阅账号也要分别设置密码、验证邮箱。更改其中一类账号不会同步修改另一类。</p>
+<h2 id="password-recovery-记得当前密码">记得当前密码</h2>
+<ol>
+<li>保存正在编辑的报告，再打开「账号设置」。在「登录与找回密码」中点「修改密码」。</li>
+<li>保持登录名不变，输入当前密码，两次输入新密码，点击「保存」。密码为 6 至 256 位，不能和登录名相同。建议使用没有在其他网站用过的长密码。</li>
+<li>页面返回登录页。核对账号类型，用新密码重新登录。同一账号的旧登录会话同步失效。已经登录的其他设备也需要重新登录。</li>
+</ol>
+<p><img alt="修改密码窗口，包含登录名、当前密码、新密码与确认栏" src="assets/本人改密.png" /></p>
+<p>如果看到「设置登录名和密码」，说明当前账号首次通过凭证进入。先设置登录名和密码，重新登录后再绑定邮箱。<strong>修改登录名会解除原邮箱绑定</strong>，请在新登录名下重新验证。仅修改密码会保留邮箱。</p>
+<h2 id="password-recovery-第一次绑定邮箱或更换邮箱">第一次绑定邮箱或更换邮箱</h2>
+<ol>
+<li>确认服务器已开启发信功能。在「账号设置 → 验证邮箱」点「绑定邮箱」或「更换邮箱」。</li>
+<li>填写本人可收信的邮箱和当前登录密码，点「获取验证码」。在邮件中确认账号类型和用途为绑定邮箱。</li>
+<li>输入收到的 8 位数字，点「验证并保存」。看到打码后的地址即完成。更换时验证新邮箱，原邮箱在成功替换后失效。</li>
+</ol>
+<p><img alt="绑定验证邮箱窗口" src="assets/绑定邮箱.png" /></p>
+<p><strong>测试站状态</strong>　2026 年 12 月 26 日核对时，测试站尚未启用发信邮箱。在这一步看到「邮件服务尚未启用」时，仍能用当前密码改密。开通配置见<a href="#environment">环境配置手册</a>。这里的三个窗口截图使用本机隔离测试账号和模拟收件箱。</p>
+<h2 id="password-recovery-忘记密码">忘记密码</h2>
+<ol>
+<li>在原先使用的工作台登录页点「忘记密码？」，选择账号类型。</li>
+<li>填写登录名和该账号已经验证的邮箱，点「获取验证码」。请查看收件箱和垃圾邮件夹，核对邮件用途为找回密码。</li>
+<li>输入验证码及两次新密码，点「重设密码」。返回登录页后，使用新密码登录。</li>
+</ol>
+<p><img alt="登录页找回密码表单" src="assets/找回密码.png" /></p>
+<p>验证码 10 分钟内有效，只能用一次。两次发送至少间隔 60 秒，重新发送后只用最新一封。连续 5 次输错会使该验证码失效。登录页统一提示，不会透露某个账号或邮箱是否存在。</p>
+<p>没有提前绑定邮箱、邮箱已停用或无法收信时，联系本单位管理员核实身份后重设。唯一主管理员在失去密码和邮箱时需联系部署维护人。不要将登录密码、初始化凭证、邮箱验证码或发信授权码发给他人。</p></section><section id="public-dec26"><h1 id="public-dec26-公网功能验收记录">公网功能验收记录</h1>
 <p><strong>2026 年 12 月 26 日 · <a href="https://report.lijie.website/">安设智编测试站</a> · 暂不签署整体验收</strong></p>
-<p>本轮在测试站用企业内部主管理员和新注册的订阅用户做了实际操作。功能修订依次为 <code>6c548ec</code>、<code>b0228c1</code>、<code>42018a4</code>。表中标为临时库的操作使用独立数据目录，不计入正式账号的网页操作。后续签字请使用<a href="#acceptance">逐项验收表</a>。</p>
+<p>本轮在测试站用企业内部主管理员和新注册的订阅用户做了实际操作。功能修订依次为 <code>6c548ec</code>、<code>b0228c1</code>、<code>42018a4</code>、<code>dbbed0e</code>、<code>702f710</code>。表中标为临时库的操作使用独立数据目录，不计入正式账号的网页操作。后续签字请使用<a href="#acceptance">逐项验收表</a>。</p>
 <p><strong>演示前先看两件事。</strong> 两个库各有 19 份法规原文待审，普通订阅用户当前能检索到的公共资料为 0 份。商用主管理员需在商用域核对原文、版本和适用范围，再启用确认可发布的资料。内部审核不替代商用审核。演示收银台请在查看收款码后点击「取消付款」，不要转账。</p>
 <h2 id="public-dec26-九项标准与证据">九项标准与证据</h2>
 <div class="table-wrap"><table>
@@ -91,12 +146,12 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </tr>
 <tr>
 <td>2 文件与检索</td>
-<td>公网内部库六类文件成功入库、预览并按原词命中。订阅用户项目导入整本扫描件成功。本机七类原件均跑通检索。</td>
-<td>公网视频全流程、复杂图纸细节、不同编码和真实专业题库仍待验。</td>
+<td>公网内部库七类文件成功入库、预览并按原词命中。订阅用户项目导入整本扫描件成功。本机七类原件均跑通检索。</td>
+<td>更多视频样本、复杂图纸细节、不同编码和真实专业题库仍待验。</td>
 </tr>
 <tr>
 <td>3 权限、保密与审计</td>
-<td>公网实测主管理员动态水印、翻页、版本对比与恢复。按文件过滤审计记录，导出 CSV 成功，含预览操作，审计自检通过。三种内部角色和四种文件权限在独立临时库验证。</td>
+<td>公网实测主管理员动态水印、翻页、版本对比与恢复。按文件过滤审计记录，导出 CSV 成功，含预览操作，审计自检通过。三种内部角色和四种文件权限已在独立临时库和公网测试账号验证。</td>
 <td>正式员工端逐项复核，检查受管终端能力。浏览器无法保证阻止操作系统截屏或拍照。</td>
 </tr>
 <tr>
@@ -106,17 +161,17 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </tr>
 <tr>
 <td>5 问答与溯源</td>
-<td>公网 Word 定位第一条成功，同一问题曾出现空答和多余的资料缺口。已上线限定条件的法名提取修复，同题本机复测答对且有定位。</td>
-<td>尚未重新登录内部账号复测该题。需用专业题库检查答案、逐项引用、拒答和模型稳定性。测试站私有模型依赖临时链路。</td>
+<td>公网 Word 定位第一条成功，同一问题曾出现空答和多余的资料缺口。已上线限定条件的法名提取修复，同题本机和公网复测均答对且有定位。</td>
+<td>需用专业题库检查答案、逐项引用、拒答和模型稳定性。测试站私有模型依赖临时链路。</td>
 </tr>
 <tr>
 <td>6 订阅与计费</td>
-<td>自助注册成功。基础版月付、年付收银台均能显示微信或支付宝固定码，取消后订单为已取消。已验证订单的 30 分钟有效期设置。客户 API 的账号信息、文档、检索均返回 200，临时密钥已撤销。</td>
-<td>未等待实际超时，未付款、开通付费权益或确认到账。收款码依赖人工核款。官方商户通知、续费及对账需商户环境。</td>
+<td>自助注册成功。基础版月付、年付收银台均能显示微信或支付宝固定码，取消后订单为已取消。未付款订单自然超时后显示「超时已取消」，无法再去付款。客户 API 的账号信息、文档、检索均返回 200，临时密钥已撤销。</td>
+<td>未实际转账、开通付费权益或确认到账。收款码依赖人工核款。官方商户通知、续费及对账需商户环境。</td>
 </tr>
 <tr>
 <td>7 后台管理</td>
-<td>公网核对任务、资料、法规更新、双库统计与审计。订阅账号能打开资料、问答、任务、账号和留言页面。分类筛选、员工回收、公告与回复、用量统计在临时库验证。</td>
+<td>公网核对任务、资料、法规更新、双库统计与审计。订阅账号能打开资料、问答、任务、账号和留言页面。公网复测了本人改密、员工回收和归档。分类筛选、公告与回复、用量统计在临时库验证。</td>
 <td>用甲方确认的角色、部门和订单，逐项核对后台及导出结果。</td>
 </tr>
 <tr>
@@ -172,6 +227,11 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <td>1 张</td>
 <td>第 1 张图片 OCR</td>
 </tr>
+<tr>
+<td>MOV 视频</td>
+<td>带水印的定位画面和 15 秒片段接口</td>
+<td>第 19 秒画面字幕，检索「退回去」首条命中</td>
+</tr>
 </tbody>
 </table></div>
 <p>本机与服务器的字体和 Office 转换环境可能引起分页差异。首屏可见和原词命中不证明每一页版式或识别结果正确。</p>
@@ -217,10 +277,24 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </tbody>
 </table></div>
 <p>整本复测中，两份文件分别按标题检索，混合检索首条分别为 PDF 第 1 页和 Word 的 body[0]。扫描件仍标记「已 OCR，待核对」。这次取样未评估全页文字识别准确率。</p>
+<h3 id="public-dec26-视频跨表问答和来源复核">视频、跨表问答和来源复核</h3>
+<ul>
+<li>公网内部库上传 321,889,383 字节 MOV 原片，核对版本摘要与本机文件一致。片长 279.8 秒，抽取 280 帧，102 帧有 OCR 文字，语音转写 31 段，独立字幕轨 0 条。不同环境的抽帧及 OCR 结果有差异，不能直接据此评估准确率。</li>
+<li>在视频明细的画面文字中输入单字「退」，命中 1 条，点击时间跳到第 19 秒。询问该秒画面字幕，答案「退回去」，引用 video[19.0s]/frame-ocr。15 秒片段接口返回 HTTP 200，大小 1,420,334 字节。原片的播放按钮一度在小窗口外，按钮布局修复后在本机五种尺寸验证。公网原片的按钮点击播放仍待人工复核。</li>
+<li>取原片第 18 至 21 秒，另加 1 段可核对的定时字幕。该技术副本识别出 3 帧文字、1 条独立字幕、2 段转写。分别询问第 1 秒的画面字幕和独立字幕，均返回「退回去」，各自指向对应的画面与字幕位置。短片播放器加载了宽 1280 像素、时长约 3 秒的媒体。</li>
+<li>设备表中两个工作表的 H1 不同。未指定工作表时返回「设备状态」与「生产日期」，分别引用两表首行。指定第二表时仅返回「生产日期」。备案文件标题命中第 1 页，答「建设项目备案证明」。原页脚网络地址曾被误标为条款号，修订后用该原件在本机复核，保留页码，条号为空。无标题的四段数字若独占一行且符合 IPv4 格式也会过滤。</li>
+<li>测试文件已移入对应回收站。外部订阅测试账号看不到内部样本，内部待审资料仍有 19 份。测试未将原件发布到商用库。</li>
+</ul>
+<h3 id="public-dec26-账号和订阅">账号和订阅</h3>
+<ol>
+<li>公网使用临时部门管理员和员工账号，分别验证仅预览、允许下载、禁止访问和仅问答。预览返回图像，授权下载原件摘要相符，禁止时目录不可见，仅问答时未展示原件且答复附来源。两轮结束后临时员工和部门管理员均已离职回收并归档。</li>
+<li>公网临时订阅账号在「账号设置」修改本人密码成功，返回登录页后用新密码登录并退出。未改动现有管理员密码。两类账号的「忘记密码」均能到达对应服务。当前未配置 SMTP，均返回 503 和配置提示。完整绑定、收码和重设链路已在本机模拟收件箱验证，详见<a href="#password-recovery">登录与邮箱找回</a>。</li>
+<li>实际等待 30 分钟，未付款订单在约 29 分 32 秒仍待支付，在约 30 分 10 秒已超时。重新登录后页面显示「超时已取消」，无「去付款」按钮，账号仍是免费版。见<a href="#billing-dec26">订阅与计费复测</a>。</li>
+</ol>
 <h3 id="public-dec26-复测环境与参考记录">复测环境与参考记录</h3>
 <ul>
 <li>使用 Mac 上的 Chrome 操作公网，包含小窗口及 Windows 浏览器标识的界面复测。Windows 实机和实际扫码支付仍待验证。</li>
-<li>本机全量自动化回归 474 项通过，独立企业环境 130 项通过。两组范围重叠，均无失败、报错或跳过。执行命令见<a href="#tests">功能测试报告</a>。</li>
+<li>本机全量自动化回归 515 项通过，独立企业环境 180 项通过。两组范围重叠，均无失败、报错或跳过。执行命令见<a href="#tests">功能测试报告</a>。</li>
 <li><a href="#files-dec26">七类文件本机实测</a>与<a href="#answers-dec26">问答首次结果及复测</a>保留本机样本、错误及修复后的差异。</li>
 <li><a href="#feeds-dec26">每日法规更新</a>、<a href="#realm-summary">双库统计</a>和<a href="#environment">环境配置手册</a>说明如何核验对应设置。</li>
 </ul></section><section id="files-dec26"><h1 id="files-dec26-七类文件本机验收简报">七类文件本机验收简报</h1>
@@ -297,8 +371,8 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 .venv/bin/python -m pytest -o addopts='' -q tests/test_knowledge_qa.py
 </code></pre>
 <p>公网需另核对服务进程的 LibreOffice Writer、Calc、Impress、中文字体、Cairo、dwg2dxf、FFmpeg 含 libx264、FFprobe、RapidOCR、Whisper 及中文向量模型。按<a href="#environment">环境配置手册</a>设置模型目录。用经批准可在目标环境上传的七类文件各走一次入库、审核、在线预览、检索和问答，核对原文位置，记录资源峰值、角色和引用。运行状态仅表示基础依赖可见，无法代替这些步骤。</p></section><section id="answers-dec26"><h1 id="answers-dec26-七类真实文件-本机问答补充测试">七类真实文件 · 本机问答补充测试</h1>
-<p>2026 年 12 月 26 日，macOS 本机独立临时内部库。仅访问本机 Ollama 回环地址，模型 threshold-ministral-3b:q4-k-m。未操作公网及生产库。此页不含客户文件名、账号或原文段落。</p>
-<h2 id="answers-dec26-测试方法">测试方法</h2>
+<p>2026 年 12 月 26 日。首轮及追加样本在 macOS 独立临时内部库中测试，使用本机 Ollama 模型 <code>threshold-ministral-3b:q4-k-m</code>。公网抽查单独注明。每类原件仅一份，结果不能外推为行业准确率。</p>
+<h2 id="answers-dec26-首轮方法">首轮方法</h2>
 <p>从已授权原件预先核对目标事实，将每份文件解析、加密入库并审核，再限定单份文件查询。以下六项使用条款识别或关键词检索，最多给模型前三条候选，使用企业问答原有的引用与内容检查逻辑。未启用向量检索，以单独考察关键词召回。六题各测试一次，未追问。记录耗时包含解析、临时入库、检索和模型调用，不能用来估计公网性能。</p>
 <h2 id="answers-dec26-逐题结果">逐题结果</h2>
 <div class="table-wrap"><table>
@@ -363,12 +437,12 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </tr>
 </tbody>
 </table></div>
-<p>上述六次返回均附带一条资料缺口。四项核心回答与引用一致，一项部分通过，一项因未召回原文而未通过。命中原文不能自动证明整段回答恰当。Excel 对应的结论仅限本次关键词前三条配置，未在这里重试或外推至线上默认检索设置。</p>
+<p>首轮六次回答均附带一条资料缺口。四项核心回答与引用一致，一项部分通过，一项因未召回原文而未通过。Excel 的首次结果只反映关键词前三条配置。</p>
 <h2 id="answers-dec26-视频单独测试">视频单独测试</h2>
-<p>同日使用同一模型对原片第 18、19、20 秒的画面识别证据单独测试，按时间检索。模型回答第 19 秒字幕为“退回去”，引用 video[19.0s]/frame-ocr，核对一致。另含未要求的背景信息不足说明。模型耗时约 15 秒。全片解析和画面抽样数据见仓库中的《七类文件验收简报-2026-12-26》。</p>
-<h2 id="answers-dec26-结论">结论</h2>
-<p>本轮能说明七类文件都进入过实际本机问答链路。尚需处理电子表格坐标召回、无关扩展和多余缺口，按目标部署配置复核。每类仅一道题，未构成专业准确率或公网签字验收结论。</p>
-<h2 id="answers-dec26-当日修正与复测">当日修正与复测</h2>
+<p>同日使用同一模型对原片第 18、19、20 秒的画面识别证据单独测试，按时间检索。模型回答第 19 秒字幕为“退回去”，引用 video[19.0s]/frame-ocr，核对一致。另含未要求的背景信息不足说明。模型耗时约 15 秒。全片解析与抽样数据见<a href="#files-dec26">七类文件验收简报</a>。</p>
+<h2 id="answers-dec26-首轮结论">首轮结论</h2>
+<p>七类文件都进入了本机问答流程。首轮发现电子表格坐标召回不足、答非所问和多余缺口提示。</p>
+<h2 id="answers-dec26-首轮修正后复测">首轮修正后复测</h2>
 <p>上文保留首次结果。随后按原题、同一模型和相同文件范围做了多轮开发复测。改动包括对已授权表格单元格做精确匹配，对首页文书类型优先保留标题，为简短的名称问题单独限制推断范围。未删除模型返回的缺口。以下记录各题最后一次观察。</p>
 <div class="table-wrap"><table>
 <thead>
@@ -420,9 +494,129 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </table></div>
 <p>Excel 的检索已经能同时定位两表，但中间测试中小模型曾将两个字段当作冲突而拒答，DWG 也曾仅给出一个名称。最后一次回答不能外推为稳定准确率。建议进一步按实际工作表限定查找范围，并在部署环境重复验证。</p>
 <h2 id="answers-dec26-公网抽查及后续本机复测">公网抽查及后续本机复测</h2>
-<p>公网内部账号对《工贸企业有限空间作业安全规定》第一条提问，检索命中 body[12]，问答第一次只有一条缺口，改换措辞后法律名称正确，仍有多余的缺口提示。修订版仅在问题明确要求法名、唯一对应条文和引文均无歧义时，从原文取出书名号中的法名。同一 Word 和原问题在本机复测返回《中华人民共和国安全生产法》，引用第一条及 body[12]，未附缺口。已部署至测试站，修复后的公网同题结果仍需内部账号复核。</p></section><section id="feeds-dec26"><h1 id="feeds-dec26-法规与标准每日更新验收记录">法规与标准每日更新验收记录</h1>
-<p>2026 年 12 月 26 日，覆盖《数据库需求清单》第三部分。以下计数来自开发机临时商用库直接请求官方 HTTPS 站点。公网两套实例的调度时间、失败数和结果应从各自后台另行核对。</p>
-<h2 id="feeds-dec26-实测">实测</h2>
+<p>公网内部账号对《工贸企业有限空间作业安全规定》第一条提问，检索命中 body[12]，问答第一次只有一条缺口，改换措辞后法律名称正确，仍有多余的缺口提示。修订版仅在问题明确要求法名、唯一对应条文和引文均无歧义时，从原文取出书名号中的法名。同一 Word 和原问题在本机复测返回《中华人民共和国安全生产法》，引用第一条及 body[12]，未附缺口。随后在公网内部账号重新上传并核对同一份 Word，同题返回正确法名和 body[12]，没有多余缺口。其他公网抽查见<a href="#public-dec26">公网验收记录</a>。</p>
+<h2 id="answers-dec26-追加抽查-变换问法与混合检索">追加抽查 · 变换问法与混合检索</h2>
+<p>在后续表格和视频修订前，对同一批授权原件中的四类材料逐份重新解析、入库并审核。每次只查一份文件，最多取三条候选。条款与单元格先按位置匹配，其他问题使用离线中文向量和关键词混合检索。问法与首轮有变化，以下保留曾经失败的结果。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>样本</th>
+<th>改换问法后的观察</th>
+<th>来源核对</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Word</td>
+<td>两种问法均答出第一条明确提到的法律全名。合问制定目的和依据时，模型又要求补充条文编号和版本。询问不存在的第九百九十九条时提示未找到，无虚假引用。</td>
+<td>第一条，body[12]</td>
+</tr>
+<tr>
+<td>Excel</td>
+<td>两张表均检索到 H1，但模型把不同表的表头当成冲突而拒答。用「第二个工作表」和「第 2 个工作表」提问时结果不一致。</td>
+<td>两个工作表第 1 行</td>
+</tr>
+<tr>
+<td>PDF</td>
+<td>首页文书类型有一次因多写省份和附加判断而未通过引用校验。变换措辞后仍出现适用性推断或仅返回缺口。</td>
+<td>page[1]</td>
+</tr>
+<tr>
+<td>DWG</td>
+<td>单问图名能答出池底、池顶两种图名，但有多余提示。合问图名和位置时两次都检出实体，回答因附加未证实的关系而未通过校验。</td>
+<td>模型空间 C9、7A2</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="answers-dec26-excel-修订后-十种问法">Excel 修订后 · 十种问法</h2>
+<p>新解析记录保留工作簿中的标签名和显示顺序。对已授权且位置明确的短值，逐表读取并分别引用。此次十问均使用同一真实工作簿，直接核对单元格，未调用生成模型。涉及分析或判断的问题仍需模型处理。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>提问方式</th>
+<th style="text-align: right;">题数</th>
+<th>复测结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未指定工作表，或要求分别回答两个表的 H1</td>
+<td style="text-align: right;">2</td>
+<td>分别返回「设备状态」和「生产日期」，引用各自工作表的第 1 行。</td>
+</tr>
+<tr>
+<td>以中文序号、数字序号、Sheet2 或实际标签名指定第二张表</td>
+<td style="text-align: right;">4</td>
+<td>仅返回「生产日期」，引用 sheet2.xml 第 1 行。</td>
+</tr>
+<tr>
+<td>以 Sheet1 或实际标签名指定第一张表</td>
+<td style="text-align: right;">2</td>
+<td>仅返回「设备状态」，引用 sheet1.xml 第 1 行。</td>
+</tr>
+<tr>
+<td>指定第 3 张表或不存在的标签名</td>
+<td style="text-align: right;">2</td>
+<td>提示未检索到证据，未用其他表的值代答。</td>
+</tr>
+</tbody>
+</table></div>
+<p>八道有答案的问题均无多余缺口，两个无答案的问题均保留提示。旧记录若只有 <code>sheetN.xml</code> 路径，将沿用文件编号匹配。需要真实标签名和调整后的显示顺序时，应重新解析旧工作簿。公式、日期格式及大范围统计仍待专项核验。</p>
+<h2 id="answers-dec26-视频定点复测-七种问法">视频定点复测 · 七种问法</h2>
+<p>公网首次测试中，画面和独立字幕均检出「退回去」，问答却仅给出缺口。修订后在本机独立内部库复测。取原片第 18 至 21 秒制作 3 秒测试副本，另加一条已知字幕。原片没有独立字幕轨。以下时间均相对于短片。</p>
+<p>RapidOCR 和本机 Whisper 识别出 3 个画面文字样本、1 个独立字幕片段和 2 段语音转写。精确时间查询在文件授权范围内直接核对原文和引用，未调用生成模型。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>问题</th>
+<th>结果</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第 1 秒或 00:01 的画面字幕是什么？两种问法</td>
+<td>退回去</td>
+<td>同一帧 <code>video[1.0s]/frame-ocr</code></td>
+</tr>
+<tr>
+<td>第 1 秒的独立字幕是什么？</td>
+<td>退回去</td>
+<td><code>video[1.000s-2.000s]/subtitle[1]</code></td>
+</tr>
+<tr>
+<td>第 1 秒的字幕是什么？</td>
+<td>退回去</td>
+<td>同时引用画面与独立字幕</td>
+</tr>
+<tr>
+<td>第 1 秒的语音转写是什么？</td>
+<td>无匹配</td>
+<td>两段语音之间的空档，前段止于 0.84 秒，后段起于 1.96 秒</td>
+</tr>
+<tr>
+<td>第 2 秒的独立字幕是什么？</td>
+<td>无匹配</td>
+<td>该条字幕在第 2 秒结束，结束点不计入片段</td>
+</tr>
+<tr>
+<td>第 0 秒的语音转写是什么？</td>
+<td>退回去</td>
+<td><code>video[0.00s-0.84s]/asr</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>七次结果与解析记录一致。语音按片段定位，不能用相邻语音代答画面文字。精确查询通过只说明查到对应记录，仍需对照原片核实 OCR 与转写质量。</p>
+<h2 id="answers-dec26-公网追加复测">公网追加复测</h2>
+<p>修订后对内部库原片的第 19 秒、技术副本第 1 秒的画面和独立字幕分别提问。三题均返回「退回去」，各自指向相应秒数与来源类型。设备表两表 H1 比对、单表 H1 及 PDF 文书类型均返回预期结果。PDF 页脚地址误标条号的问题另在本机用同一原件复核。详见<a href="#public-dec26">公网实测</a>。</p>
+<h2 id="answers-dec26-开发复核与范围">开发复核与范围</h2>
+<p>以下两组命令在各自修订阶段分别通过 108 项和 28 项测试。范围重叠，不与全量回归相加。</p>
+<pre><code class="language-sh">.venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_spreadsheet_qa.py tests/test_enterprise_*.py
+.venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_video_qa_lookup.py tests/test_enterprise_media_adapters.py tests/test_spreadsheet_qa.py
+</code></pre>
+<p>PDF 文书类型、DWG 图名及位置、复合条文问题仍需使用不同措辞重复验证。应分别记录检索命中、答案正确性和引用支持情况。</p></section><section id="feeds-dec26"><h1 id="feeds-dec26-法规与标准每日更新验收记录">法规与标准每日更新验收记录</h1>
+<p>2026 年 12 月 26 日，覆盖《数据库需求清单》第三部分。分别记录本机联网实测、独立临时库中的模拟变化和公网两域首轮结果。</p>
+<h2 id="feeds-dec26-本机首次联网实测">本机首次联网实测</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -459,6 +653,45 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </table></div>
 <p>六个来源本次均未报告抓取失败。19 份原文进入待审核，38 条目录或公告未进入报告证据。六个来源合计数量会随官网更新而变化。以《工贸企业重大事故隐患判定标准》样本为例，结构化解读得到 12 个约束段落、6 个风险核对提示、6 条应急预案主题建议。数量用于复现，不代表准确率或专业审核意见。</p>
 <p>另测国家标准单条详情。对<a href="https://std.samr.gov.cn/gb/search/gbDetailed?id=61B71793CB8C1F0CE06397BE0A0A7366">现行样本</a>、<a href="https://std.samr.gov.cn/gb/search/gbDetailed?id=2AD0270638BC091BE06397BE0A0A2D62">即将实施样本</a>、<a href="https://std.samr.gov.cn/gb/search/gbDetailed?id=028CD16F6EF40F55E06397BE0A0A9B94">废止样本</a>，程序读出的状态均与测试时网页标头一致。GB/T 1969-1996 的替代标准编号留作核对线索。只有明确的废止标记且库内版本完整匹配才会触发废止修订。仅有实施日期、目录移出、跨版链接或引用旧文件的废止说明均不自动判为现行或废止。</p>
+<h2 id="feeds-dec26-本机补测-连续两轮联网抓取">本机补测 · 连续两轮联网抓取</h2>
+<p>北京时间 20:32 至 20:33，在独立临时商用库对上述六个来源各检查两次。首个来源由后台调度器自动提交，启动后约 31.5 秒观察到完成。其余 11 次由测试程序调用同一订阅处理函数。两轮之间重新打开临时库，没有调整设备时钟。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>核对项</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>抓取状态</td>
+<td>12 次均成功。每次成功均安排约 24 小时后再查。同日两轮仅验证重复处理。</td>
+</tr>
+<tr>
+<td>去重</td>
+<td>第一轮采集 19 份待审核原文及 38 条目录线索。第二轮无新增或修订，19 份原文各保留一个版本。</td>
+</tr>
+<tr>
+<td>快照</td>
+<td>规章 30 份、行政法规 4 份，国标、行标、山东省办法、设备标准各 2 份，共 42 份。重开库后均可查看来源、时间及正文或目录，原响应摘要逐份核对一致。</td>
+</tr>
+<tr>
+<td>PDF 复用</td>
+<td>第二轮四份 PDF 均引用首轮原件。设备标准 PDF 读取器报告对象偏移告警，已取得正文和快照，仍需逐页核对原件。</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="feeds-dec26-本机模拟-到期重试和主备恢复">本机模拟 · 到期重试和主备恢复</h2>
+<p>在测试进程中模拟时间和提交动作。到期前一秒未提交，到期时提交一次。模拟超时后延迟 1 小时重试，提前一秒未执行。成功后恢复 24 小时周期，三次成功检查对应三份快照和一个正文版本。</p>
+<p>另取山东省办法主页面及<a href="https://www.sd.msa.gov.cn/attach/0/ff6807104df9491e9e466e4de20f6283.pdf">官方备用 PDF</a>离线回放。模拟主来源连续超时，备用 PDF 仅入库一次。主页面恢复后，同一文件增加一次修订，保留 PDF 历史和各自来源。此后再模拟超时，系统保留主页面版本并安排一小时后重试。</p>
+<h2 id="feeds-dec26-本机模拟-修订废止与版本对比">本机模拟 · 修订、废止与版本对比</h2>
+<p>以下使用技术测试数据，未变更任何真实法规的审核或有效状态。</p>
+<ul>
+<li>正文编号与状态同时变化时，版本对比返回字符级差异。状态标为已修订或已废止的测试条文即使再次审核也不进入检索结果。若状态互相冲突，或正文仅提到其他文件废止，系统提示待核验。</li>
+<li>目录明确废止、编号和年份完全对应时，受影响文件新增一次待审修订。同编号其他年份的资料保持原状。恢复该版原件仍保留废止标记。</li>
+<li>修订前，更新日志只列出标准目录快照。修订后，每份受影响文件关联状态快照及首次对应的修订。同一目录同时涉及两份文件，后续又入库一份同版标准，复测日志中的关联记录从 0 条恢复为 3 条。重复检查、重开临时库和恢复旧版均未重复列出。移入回收站的测试文件不再出现对应的废止对比入口。</li>
+<li>通过本机临时 HTTP 服务核对更新日志、快照、版本对比三个接口。日志返回关联文件第 2 版，快照中保留明确废止的原始目录项，版本对比列出第 1 至第 2 版之间的有效状态与状态依据变化。此次仅核对接口返回。</li>
+</ul>
 <h2 id="feeds-dec26-部署及现场复测">部署及现场复测</h2>
 <ol>
 <li>需要每日自动录入上述六个来源时，分别在各域服务的运行环境设置 <code>ANSHE_OFFICIAL_DAILY=1</code> 后重启。未设置时保留原有订阅。首次添加时，商用域先开始，内部域延后 90 秒。同域各来源首次计划间隔 3 分钟。每域一次运行一项订阅任务。重启保留已经停用及管理员手工设置的来源。撤掉环境变量只会停止初始化，停止已有订阅需在后台停用。</li>
@@ -467,14 +700,64 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li>预览法规，核对行业、适用范围、约束条款、风险提示、建议预案和定位。权限受限账号按原策略限制显示。目录抓取和新版本不自动获得审核资格。</li>
 <li>选择业务地区后，按需单独启用省市应急部门和应急部标准发布目录等其他来源。普通目录每轮最多 20 项，标准 PDF 目录每轮最多 5 项，同一列表页超限时保留最新项并轮换其余条目。需更多列表页时分别添加可访问的政府目录地址。</li>
 </ol>
-<p>可在项目根目录使用安装企业依赖和 pytest 的环境运行以下回归。本次选中的 21 项通过。</p>
-<pre><code class="language-sh">python -m pytest -o addopts='' -q tests/test_enterprise_standards.py tests/test_enterprise_extended.py -k 'regulat or official or standar or catalog or feed or guide or snapshots'
+<p>首次选测 21 项通过。修订后扩大覆盖范围，25 项通过。两次选测范围重叠，不累加。以下为两次命令。</p>
+<pre><code class="language-sh">.venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_enterprise_standards.py tests/test_enterprise_extended.py -k 'regulat or official or standar or catalog or feed or guide or snapshots'
+.venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_enterprise_standards.py tests/test_enterprise_extended.py -k 'regulat or official or standar or catalog or feed or guide or snapshots or conservative_status or publisher_date_fields'
 </code></pre>
-<h2 id="feeds-dec26-待复核范围">待复核范围</h2>
-<p>尚未完成跨日持续运行观察、全国各省市来源覆盖、受限标准全文授权与逐条效力核验。官网不可用、缺少静态正文或版式变化可能导致条目缺失。未经人工确认的内容不得用于确定性合规结论。</p>
 <h2 id="feeds-dec26-公网两域首轮核对">公网两域首轮核对</h2>
 <p>同日核对公网内部域和商用域。每域 6 个日更来源，修复并复跑后失败数均为 0，各保留 21 份快照、19 份待审原文。两域独立采集，均未代为审批。普通订阅账号当前看不到这些待审条目。</p>
-<p>山东来源在服务器曾发生超时。该条目在主地址超时时可改用<a href="https://www.sd.msa.gov.cn/attach/0/ff6807104df9491e9e466e4de20f6283.pdf">山东海事局发布的同版 PDF</a>，核对标题、省政府令第 341 号和末条，保存实际来源与快照。下一次计划时间已核对，尚无连续多日运行结果。</p></section><section id="realm-summary"><h1 id="realm-summary-独立部署下的双库概览">独立部署下的双库概览</h1>
+<p>山东来源在服务器曾发生超时。该条目在主地址超时时可改用<a href="https://www.sd.msa.gov.cn/attach/0/ff6807104df9491e9e466e4de20f6283.pdf">山东海事局发布的同版 PDF</a>，核对标题、省政府令第 341 号和末条，保存实际来源与快照。下一次计划时间已核对，尚无连续多日运行结果。</p>
+<h2 id="feeds-dec26-待复核范围">待复核范围</h2>
+<p>尚未完成跨日持续运行观察、全国各省市来源覆盖、受限标准全文授权与逐条效力核验。官网不可用、缺少静态正文或版式变化可能导致条目缺失。未经人工确认的内容不得用于确定性合规结论。</p></section><section id="billing-dec26"><h1 id="billing-dec26-订阅计费和企业席位复测">订阅、计费和企业席位复测</h1>
+<p>2026 年 12 月 26 日。公网核对了未付款订单的自然超时。套餐、续费、成员授权、支付通知与人工核款在本机临时商用库模拟。本轮未发生真实转账，未连接官方商户或支付沙箱。</p>
+<h2 id="billing-dec26-公网实测-未付款订单">公网实测 · 未付款订单</h2>
+<p>测试订单显示 30 分钟倒计时。根据服务器返回的时间，创建后约 29 分 32 秒仍为待支付，约 30 分 10 秒时已超时取消。两次检查之间没有支付或手动取消操作。实际状态切换的精确秒数未观测。重新登录核对时，订单行显示「超时已取消」，没有付款操作，账号仍为免费版。收款码展示及取消操作见<a href="#public-dec26">公网验收记录</a>。</p>
+<h2 id="billing-dec26-本机模拟-订单与权益">本机模拟 · 订单与权益</h2>
+<p>macOS、Python 3.13.12。每轮新建商用临时库并在结束后清理。使用测试账号、模拟订单和测试密钥。涉及超时和续费的用例只改变进程内时间或临时库字段，不改设备时钟。表中的金额仅为测试值。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>核对结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>取消与超时</td>
+<td>用户取消后状态保持已取消。未付款订单在第 1,799 秒仍为待支付，第 1,800 秒变为超时已取消。已提交核款的订单保持待核账。</td>
+</tr>
+<tr>
+<td>支付通知与人工核款</td>
+<td>本机模拟支付宝和微信 Native 支付通知，使用临时图片代替收款码。核对成功开通、重复通知、重复确认及退回状态。同一笔成功通知重复提交只计一次。</td>
+</tr>
+<tr>
+<td>提前续费</td>
+<td>基础版月付 30 天，第 4 天再按年续订，到期日在原期限上增加 365 天。统计显示 2 笔已付、其中 1 笔续费，共 550 元。</td>
+</tr>
+<tr>
+<td>套餐改价</td>
+<td>创建订单后，临时套餐从 200 元调至 250 元。旧订单按 200 元和原有权限开通，新订单按 250 元创建。</td>
+</tr>
+<tr>
+<td>每日额度</td>
+<td>每日问答和下载各限 1 次，分别记入 1 条测试用量。北京时间 23 时 59 分 59 秒仍无余额，次日零时恢复。仅验证用量记录和权益计算。</td>
+</tr>
+<tr>
+<td>到期与续订</td>
+<td>自助注册的账号订阅到期后回到免费版，再次订阅后恢复相应权益。管理员另行设置的账号截止日单独核对。</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="billing-dec26-本机模拟-企业成员与套餐变更">本机模拟 · 企业成员与套餐变更</h2>
+<p><strong>成员期限和席位释放。</strong> 测试企业购买含两个成员席位的 30 天套餐。两名成员原定分别于第 90 天和第 10 天到期，主账号第 5 天续订至第 60 天。修订前，第一名成员的授权被截短至第 30 天，第 31 天两名成员均无法使用，系统仍提示席位已满。</p>
+<p>修订后，第 31 天第一名成员可继续使用，第二名成员已到期，空出的席位可以分配给新人。重新启用到期成员或延长期限时会重新检查空位。主账号再按年续费，第一名成员仍在第 90 天到期。主管理员代为添加成员同样受席位、主账号订阅期限和成员截止日约束。旧记录若没有保存原始授权截止日，需要管理员另行核对。</p>
+<p><strong>切换套餐。</strong> 修订前，从双席套餐切换到单席套餐会将两个套餐的期限直接相加，两名成员仍可使用。修订后，有效期内仅能续订同一套餐。旧待付款订单在打开收银台和确认到账时均重新核对套餐。</p>
+<p>原套餐到期后可选择其他套餐。若保留的有效成员数超过新套餐席位数，须先调整人数。测试中停用一名成员后可切换到单席套餐，旧订单的重复通知没有覆盖新套餐。已转款但订单状态异常时须联系管理员核账，平台不会自动退款。</p>
+<h2 id="billing-dec26-回归记录与待验范围">回归记录与待验范围</h2>
+<p>首轮既有计费回归 11 项通过。补充企业成员期限、到期席位、换套餐和席位不足四项后，复测 15 项全部通过，含原 11 项。以下命令复核本次新增的四项。</p>
+<pre><code class="language-sh">.venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_enterprise_extended.py -k 'member_deadline_is_capped or member_expiry_at_old or plan_switch_blocked or smaller_plan_requires'
+</code></pre>
+<p>公网管理员实际到账核对、官方商户开通、端到端支付通知、对账和异常退款仍待单独验收。演示收银台时请勿转账。</p></section><section id="realm-summary"><h1 id="realm-summary-独立部署下的双库概览">独立部署下的双库概览</h1>
 <h2 id="realm-summary-适用范围">适用范围</h2>
 <p>在同一台 Linux 主机上，内部与商用综合平台分别运行在独立非 root 系统账号下。此方案为两个独立服务提供统计展示。它无法证明两套服务处在不同物理主机上。不同物理主机部署时，需另外确认是否允许通过受控渠道单向传递同样的计数摘要。禁止共享资料目录、账户库或向量索引。</p>
 <h2 id="realm-summary-使用与验收">使用与验收</h2>
@@ -505,7 +788,8 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <pre><code class="language-sh">python -m pytest -q tests/test_security_summary.py tests/test_platform_gateway.py -k 'security or isolation'
 </code></pre>
 <p>2026-12-26 在本机临时独立目录运行上述筛选，5 项通过。覆盖双域输出字段、读者权限、来源域标记、缺失与过期、类型与权限、软链接及既有隔离检查。systemd 运行情况及公网账号操作另行记录。</p></section><section id="use"><h1 id="use-企业资料库操作手册">企业资料库操作手册</h1>
-<p>2026-12-17 · 本机开发测试版，订阅操作更新于 2026-12-26。报告编制、资料与知识中心、账号及订阅均可由 8765 综合入口使用。截图展示本机内部库和独立测试环境的订阅操作。</p>
+<p>2026-12-17 · 本机开发测试版，账号和订阅操作更新于 2026-12-26。报告编制、资料与知识中心、账号及订阅均可由 8765 综合入口使用。截图展示本机内部库和独立测试环境的订阅操作。</p>
+<p><a href="#password-recovery">登录、修改密码和邮箱找回图解</a>包含本人改密、验证邮箱与登录页找回三个操作窗口。公网测试站地址为 <a href="https://report.lijie.website/">report.lijie.website</a>。</p>
 <h2 id="use-开始使用">开始使用</h2>
 <ol>
 <li>在新机器按<a href="#deploy">部署说明</a>准备报告和企业库运行环境。Mac 双击「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。</li>
@@ -710,6 +994,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <h2 id="use-大型-dwg-图纸查看">大型 DWG 图纸查看</h2>
 <p>在资料与知识中心点击图纸的「预览」。转换后的 DXF 达到 128 MiB 时，工作台显示单页简化总览，可通过「放大 / 还原」查看局部。首次打开需等待转换，同一版本再次打开可复用加密缓存。每次请求都会核对权限并添加水印。</p>
 <p>简化总览用于定位图幅。模型空间的线条、曲线、文字、图块和图层可见性可能与原件有差异，不用于核对尺寸或判定合规。需要审图时请使用授权 CAD 原件或设计单位导出的 PDF。</p></section><section id="platform"><h1 id="platform-安设智编综合平台">安设智编综合平台</h1>
+<p><a href="#password-recovery">登录、修改密码与邮箱找回图解</a>适用于内部与订阅账号。已登录用户可直接用当前密码改密。忘记密码时需使用本域已验证的邮箱。</p>
 <p>macOS 双击根目录的「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。访问 <a href="http://127.0.0.1:8765/">本机工作台</a>。已安装报告环境和企业库环境的开发机由同一个启动器管理后台服务。</p>
 <p>登录时选择「企业内部账号」或「订阅账号」，使用对应的登录名和密码。初始化凭证只在尚未设置密码时使用。企业内部主管理员登录后，原有项目、模板、草稿和版本仍从原项目目录读取。其他账号拥有自己的报告项目目录。</p>
 <h2 id="platform-首次登录">首次登录</h2>
@@ -842,13 +1127,13 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <td>02 多格式解析及 AI 检索</td>
 <td>按样本表导入 Word、PDF、Excel、图片、视频、CAD、PPT。检查原件预览，对照人工标注查询文件内细节；视频分别检索画面文字、字幕、语音</td>
 <td>每份约定样本按预期入库、预览和返回对应页、表/行、图或时间码；原件哈希相符。对无法解析的样本保留错误或仅归档记录</td>
-<td>本机已测七类，含授权原视频。独立字幕轨在测试副本验证。公网测了六类。需公司原生视频、CAD 代表变体和专业准确率复测</td>
+<td>本机已测七类，含授权原视频。独立字幕轨在测试副本验证。公网已测七类，原片和加字幕副本分别验证。需公司原生视频、CAD 代表变体和专业准确率复测</td>
 </tr>
 <tr>
 <td>03 员工权限及保密</td>
 <td>分别使用主管理员、部门管理员、员工，以及四种文件授权，检查预览、问答、下载、导出、部门越权、停用后访问</td>
 <td>授权矩阵逐格符合预期，受限账号得不到原件，水印有账号和时间，操作可审计。若要求阻止系统截图，由受管终端另行提供结果</td>
-<td>本机已测权限、受限下载、水印及停用。正式账号、终端及现场审计复测待验</td>
+<td>公网临时账号已测三种内部角色、四种授权及离职归档。本机复核受限下载、水印及停用。正式账号、终端及现场审计复测待验</td>
 </tr>
 <tr>
 <td>04 法规标准更新</td>
@@ -866,7 +1151,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <td>06 商用账号与计费</td>
 <td>在商户沙箱创建月付、年付订单和多成员账号，核对付款、到账通知、重复通知、到期、续费及商用访问范围</td>
 <td>订单金额、到账状态、权益、期限和续费记录一致；重复通知不重复开通。保留脱敏订单、商户收款与平台对账记录</td>
-<td>已验证本地验签、重复通知、冻结和续费。公网实测固定码显示和取消。在线商户联调待验</td>
+<td>已验证本地验签、重复通知、冻结和续费。公网实测固定码显示、取消及 30 分钟自然超时。在线商户联调待验</td>
 </tr>
 <tr>
 <td>07 后台管理</td>
@@ -921,7 +1206,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tbody>
 </table></div>
 <p>交付材料见<a href="#deploy">部署与API</a>、<a href="#database">架构与数据库设计</a>、<a href="#isolation">隔离拓扑与验收说明</a>、<a href="#tests">功能测试报告</a>和<a href="#security">安全测试报告</a>。</p></section><section id="scope"><h1 id="scope-数据库需求清单实施对照">数据库需求清单实施对照</h1>
-<p>更新于 2026-12-26。下表记录本机实现，<a href="#public-dec26">12 月 26 日公网功能验收记录</a>单独列出测试站的实测结果及签字前待验项。商用固定码展示和取消已验证，官方商户联调待验。</p>
+<p>更新于 2026-12-26。下表记录本机实现，<a href="#public-dec26">12 月 26 日公网功能验收记录</a>单独列出测试站的实测结果及签字前待验项。商用固定码展示、取消和自然超时已验证，官方商户联调待验。</p>
 <p>本机综合平台使用8765统一入口，内外资料库仍使用各自的数据库、索引、原文件、密钥和账号。内外分别从官方来源采集。正式部署使用单域模式和独立主机或隔离环境。参见<a href="#platform">账号创建与使用</a>和<a href="#isolation">隔离拓扑与白名单</a>。</p>
 <h2 id="scope-前七节功能与验收进度">前七节功能与验收进度</h2>
 <div class="table-wrap"><table>
@@ -965,8 +1250,8 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tr>
 <tr>
 <td>七 后台管理</td>
-<td>分类树、批量资料和权限操作、账号与角色、公告留言、访问/问答/下载/付费及续费统计</td>
-<td>正式数据对账、双方确认的现场操作与验收</td>
+<td>分类树、批量资料和权限操作、账号与角色、本人改密、邮箱绑定与找回、公告留言、访问/问答/下载/付费及续费统计</td>
+<td>真实邮件收发、正式数据对账、双方确认的现场操作与验收</td>
 </tr>
 </tbody>
 </table></div>
@@ -1187,7 +1472,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
     class REVIEW,EDIT,DOC review
 </code></pre></details>
 <p>图形由上述 Mermaid 源生成，SVG 可离线查看和缩放。参考 <a href="https://mermaid.js.org/config/usage.html">Mermaid 渲染说明</a>。</p></section><section id="database"><h1 id="database-隔离架构与数据库设计">隔离架构与数据库设计</h1>
-<p>更新于 2026-12-13。本机环境使用综合入口、独立库进程和按账号启动的报告进程。生产部署使用不同主机或隔离容器、网络、磁盘卷、密钥和模型服务。离线图见<a href="#architecture">系统架构图</a>。</p>
+<p>更新于 2026-12-26。本机环境使用综合入口、独立库进程和按账号启动的报告进程。生产部署使用不同主机或隔离容器、网络、磁盘卷、密钥和模型服务。离线图见<a href="#architecture">系统架构图</a>。</p>
 <details><summary>查看 Mermaid 图源</summary><pre><code class="language-mermaid">flowchart LR
   Employee[员工浏览器] --&gt; IH[内部HTTPS入口]
   Customer[客户浏览器/API] --&gt; CH[商用HTTPS入口]
@@ -1241,6 +1526,16 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <td>users</td>
 <td>id、name、role、department、token_hash、password、username、expires、disabled、offboarded_at（离职回收时间）、archived_at（归档时间）、org_id、parent_id</td>
 <td>独立账号，PBKDF2密码及到期</td>
+</tr>
+<tr>
+<td>recovery_emails</td>
+<td>user_id、email_tag、masked、verified_at</td>
+<td>本域邮箱摘要唯一，保存脱敏地址和验证时间</td>
+</tr>
+<tr>
+<td>recovery_challenges</td>
+<td>user_id、purpose、email_tag、nonce、code_tag、sent_at、attempts</td>
+<td>每账号每种用途一条待验证记录，含单次验证码摘要、发送时间与试错次数</td>
 </tr>
 <tr>
 <td>sessions/api_keys</td>
@@ -1334,6 +1629,8 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <p><img alt="资料、账号、任务和订单的核心逻辑关系" src="assets/数据库逻辑关系.svg" /></p>
 <details><summary>查看 Mermaid 图源</summary><pre><code class="language-mermaid">erDiagram
     direction LR
+    users ||..o| recovery_emails : &quot;验证邮箱&quot;
+    users ||..o{ recovery_challenges : &quot;绑定或找回&quot;
     users ||..o{ grants : &quot;获得文件授权&quot;
     documents ||..o{ grants : &quot;授予访问权&quot;
     documents ||..|{ revisions : &quot;保留版本&quot;
@@ -1349,7 +1646,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
     feeds ||..o{ snapshots : &quot;保存抓取结果&quot;
     audit ||..o| audit_seals : &quot;完整性校验&quot;
 </code></pre></details>
-<p>图示为单个域的逻辑关系，关系由服务端约束维护。初始化 SQLite 导出见<a href="数据库初始化结构.sql">数据库初始化结构</a>，其中只记录表、列和索引。实际应用依照各模块的建表与迁移逻辑维护数据库。报告项目保存在按账号隔离的工作目录内，项目状态、附件及报告版本随该工作目录备份。</p>
+<p>图示为单个域的逻辑关系，关系由服务端约束维护。初始化 SQLite 导出见<a href="数据库初始化结构.sql">数据库初始化结构</a>，其中记录表、列、索引和验证码失效触发器。实际应用依照各模块的建表与迁移逻辑维护数据库。报告项目保存在按账号隔离的工作目录内，项目状态、附件及报告版本随该工作目录备份。</p>
 <h2 id="database-技术复用与原创范围">技术复用与原创范围</h2>
 <ul>
 <li>直接使用：SQLite、cryptography AESGCM、Qdrant、FastEmbed/BGE、RapidOCR、PDFium、LibreOffice、FFmpeg、faster-whisper、GNU LibreDWG、ezdxf、CairoSVG、semantic-text-splitter、trafilatura、支付宝官方SDK。</li>
@@ -1374,7 +1671,9 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <li>修订的加密正文可带 source_headings 和 source_heading。Word 使用标题层级，PDF 按可识别的章、节和小节换行切片，保留页码与页内偏移。标题仅用于索引上下文，引用从原始片段取值。向量索引按当前授权语料在首次智能检索时构建或复用。</li>
 <li>公开法规的加密元数据增加结构化解读版本、适用范围和条文下级分项。旧修订在具备原文权限时可即时重新提取解读，不在后台改写历史。变更日志通过 snapshot_id 关联原修订，正文相同但网页效力或实施日期改变时，也会产生待核验修订。</li>
 <li>不增加新表。旧文件若要使用新版章节索引，需更新原件并重新审核。官方日期以明确的日期字段或条文前的公布施行语句为线索。日期冲突需人工核验，效力判断使用北京时间。</li>
-</ul></section><section id="isolation"><h1 id="isolation-双库隔离拓扑与验收说明">双库隔离拓扑与验收说明</h1>
+</ul>
+<h2 id="database-登录邮箱与恢复">登录邮箱与恢复</h2>
+<p>工作台按所选域校验账号。邮箱验证表独立于用户清单，按域使用带密钥的摘要匹配用户本次输入的完整地址，另存脱敏地址用于设置页。验证码只以带随机值的摘要写入数据库。校验成功时在同一事务中删除挑战记录。密码重设还会撤销旧登录会话，已签发的 API 密钥仍需单独管理。变更登录名或离职回收会解除绑定。加密备份保留已验证邮箱记录，排除会话与在途验证码，恢复时再次清理两类临时记录。</p></section><section id="isolation"><h1 id="isolation-双库隔离拓扑与验收说明">双库隔离拓扑与验收说明</h1>
 <p>2026-12-13。按《数据库需求清单.doc》校正本机综合平台及部署边界。当前 8765 是同一台开发机上的联合调试入口。部署时使用同样的报告工作台界面，每套服务只启动自己的域。</p>
 <details><summary>查看 Mermaid 图源</summary><pre><code class="language-mermaid">flowchart LR
     I[内部员工] --&gt; IV[内网或 VPN 的 HTTPS 入口]
@@ -1687,7 +1986,50 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <li>测试站内存约 1.7 GiB，采用较小的 OCR 图像和推理批次。小字、密集表格需要重新抽查。后两项内存分配参数针对 Linux glibc。以上设置不能代替按实际并发规划容量。</li>
 <li>日更选项用于初始化官方订阅。已有订阅请在后台检查开关及执行结果，详见<a href="#feeds-dec26">法规每日更新验收</a>。</li>
 <li>登录后用一份 Word、一份表格和一份演示文稿分别检查解析和预览，再用包含小字的扫描件核对原件与检索位置。更多核对方式见<a href="#public-dec26">公网实测</a>。</li>
-</ul></section><section id="api"><h1 id="api-接口-api-文档">接口 API 文档</h1>
+</ul>
+<h2 id="environment-邮箱验证与密码找回">邮箱验证与密码找回</h2>
+<p>发信配置仅交给运行综合平台或独立资料库的服务。每个部署域分别设置，若内部环境限制外发，请使用经批准的内网邮件中继。发信内容只有账号类型、用途和一次性验证码，不含项目文件或登录密码。工作台不会自动读取个人邮箱，也无需用户提供自己的邮箱密码。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>服务环境变量</th>
+<th>配置说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ANSHE_SMTP_HOST</td>
+<td>邮件服务商提供的 SMTP 主机名，不带网址协议</td>
+</tr>
+<tr>
+<td>ANSHE_SMTP_FROM</td>
+<td>已获发信授权的完整邮箱地址</td>
+</tr>
+<tr>
+<td>ANSHE_SMTP_USERNAME</td>
+<td>服务商要求的登录名</td>
+</tr>
+<tr>
+<td>ANSHE_SMTP_PASSWORD_FILE</td>
+<td>授权码文件的绝对路径。文件只放一行服务商授权码，限定为该服务身份可读，放在部署目录和交付包之外。</td>
+</tr>
+<tr>
+<td>ANSHE_SMTP_SECURITY</td>
+<td>使用 ssl 或 starttls，两者均要求 TLS。</td>
+</tr>
+<tr>
+<td>ANSHE_SMTP_PORT</td>
+<td>默认 ssl 对应 465，starttls 对应 587，以服务商配置为准。</td>
+</tr>
+</tbody>
+</table></div>
+<ol>
+<li>在主机服务的私有环境配置中填写以上变量，容器部署还需将授权码文件以只读方式挂入对应容器。不要把授权码填入程序源码、环境变量值、聊天或测试记录。</li>
+<li>重启对应服务及其资料库子进程。更新已有数据库时，启动过程会建立两张找回密码用表和失效触发器。综合平台单独启动的报告进程不继承上述 SMTP 环境变量。</li>
+<li>同一测试域名按账号类型分流时，登录、申请找回、重设密码三个路径均按请求中的 realm 参数转发，优先于旧会话 Cookie。两个找回接口为根路径 /api/recovery/request 和 /api/recovery/reset。生产单域仅接收本域。</li>
+<li>检查「账号设置 → 验证邮箱」。配置齐全只代表参数可读。分别在内外域使用受控测试邮箱绑定、实际收信并重设，确认旧会话失效、新密码可用，再记录送达结果。发信异常时检查发件账号授权、服务日志、邮件中继可用性和收件方拦截记录。</li>
+<li>未启用时页面会告知用户，找回请求返回 HTTP 503。本人仍可凭当前密码改密。授权码轮换后重新核对两个域的发信情况。</li>
+</ol></section><section id="api"><h1 id="api-接口-api-文档">接口 API 文档</h1>
 <h2 id="api-入口和鉴权">入口和鉴权</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -1806,7 +2148,7 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <p>免费账号可创建项目、编写和保存版本、预览获准的公开资料及调用 <code>POST /api/search</code>。可订阅后下载的原件在文档列表中标注 <code>permission=preview</code> 和 <code>download_requires_subscription=true</code>。综合入口的 <code>GET /api/projects/{pid}/download/*</code>、<code>POST /api/projects/{pid}/knowledge-qa</code> 及资料库的 <code>GET /api/download</code>、<code>POST /api/ask</code>、<code>POST /api/compose</code> 在未开通时返回 HTTP 402 和 <code>code=subscription_required</code>。综合入口代理资料库时需加 <code>/workspace/library</code> 前缀。客户端应保留编辑状态和提问，开通后由用户重新发起。</p>
 <p>参数错误或登录名不可用返回 400。内部域、未初始化或关闭注册返回 404。每个来源 IP 在 300 秒内最多提交 5 次，超出后返回 429，按 Retry-After 提示重试。</p>
 <h2 id="api-独立资料库接口">独立资料库接口</h2>
-<p>除登录选项、注册、登录、支付通知、静态登录页外都需<code>Authorization: Bearer &lt;当前域凭据&gt;</code>。禁止把token放URL。本机响应no-store，无跨域CORS。</p>
+<p>除登录选项、注册、登录、申请找回及重设密码、支付通知、静态登录页外都需<code>Authorization: Bearer &lt;当前域凭据&gt;</code>。禁止把token放URL。本机响应no-store，无跨域CORS。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1834,7 +2176,7 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <tr>
 <td>/api/password、/api/model</td>
 <td>POST、GET/POST</td>
-<td>设置登录；主账户配置独立内网模型</td>
+<td>本人改密需提供当前密码，首次设置和管理员代设参见本文末节。主账户可配置独立内网模型</td>
 </tr>
 <tr>
 <td>/api/status</td>
@@ -2248,14 +2590,56 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 </tr>
 </tbody>
 </table></div>
-<p>请求头使用 <code>Authorization: Bearer &lt;API密钥&gt;</code>。请勿在地址栏附带密钥。仅接受商用客户账号密钥，账号、文件、套餐及额度继续由商用库校验。浏览器 Cookie 不参与客户接口认证。密钥格式缺失返回 401，需有效订阅时返回 402，密钥到期、撤销、权限不足等返回 403，未开放的路径或方法返回 404，超出频率返回 429。服务端在「审计记录」留存 API 请求日志。客户接口不提供用户管理、项目或订单操作。</p></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
+<p>请求头使用 <code>Authorization: Bearer &lt;API密钥&gt;</code>。请勿在地址栏附带密钥。仅接受商用客户账号密钥，账号、文件、套餐及额度继续由商用库校验。浏览器 Cookie 不参与客户接口认证。密钥格式缺失返回 401，需有效订阅时返回 402，密钥到期、撤销、权限不足等返回 403，未开放的路径或方法返回 404，超出频率返回 429。服务端在「审计记录」留存 API 请求日志。客户接口不提供用户管理、项目或订单操作。</p>
+<h2 id="api-本人改密和邮箱找回">本人改密和邮箱找回</h2>
+<p>以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。商用 API 密钥无权调用这些账号接口。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方法与路径</th>
+<th>请求字段及返回</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET /workspace/library/api/recovery/info</td>
+<td>返回 configured、email_masked 和 has_password。configured 表示配置齐全，送达须另验。</td>
+</tr>
+<tr>
+<td>POST /workspace/library/api/password</td>
+<td>本人提交 username、current_password、password。凭证首次设置无旧密码。管理员重设其他授权账号时指定 user_id。成功返回 ok 和 login_required。</td>
+</tr>
+<tr>
+<td>POST /workspace/library/api/recovery/bind-request</td>
+<td>提交 email 和 current_password。校验本人密码后发送绑定码。</td>
+</tr>
+<tr>
+<td>POST /workspace/library/api/recovery/bind-confirm</td>
+<td>提交 email 和 code。成功后返回 ok，绑定或更换本人邮箱。</td>
+</tr>
+<tr>
+<td>POST /api/recovery/request?realm=internal</td>
+<td>无需登录。提交 realm、username、email。订阅账号将查询参数与正文的 realm 同时改为 commercial。服务可用时，对格式正确的申请统一返回 ok，账号匹配后异步投递。</td>
+</tr>
+<tr>
+<td>POST /api/recovery/reset?realm=internal</td>
+<td>提交 realm、username、email、code、password。域选择规则同上。重置成功返回 ok，随后需要重新登录。</td>
+</tr>
+</tbody>
+</table></div>
+<p>独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。参数有误或验证码失效返回 400，身份校验失败返回 401 或 403，请求过频可返回 429，未配置发信服务返回 503。错误说明在 error 字段。验证码、密码和授权码不得记入客户端日志。</p></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
 <h2 id="tests-2026-12-26-最新结果">2026-12-26 最新结果</h2>
-<p><a href="#public-dec26">12 月 26 日公网功能验收记录</a>记录了从注册、入库、预览、版本恢复到订单取消的实际结果。另有<a href="#files-dec26">本机七类文件</a>和<a href="#answers-dec26">问答复测</a>。自动化回归两组分别为 474 项和 130 项通过，覆盖范围有重叠，未合并计数。两组均无跳过或失败。</p>
+<p><a href="#public-dec26">12 月 26 日公网功能验收记录</a>记录了从注册、入库、预览、版本恢复到订单取消的实际结果。另有<a href="#files-dec26">本机七类文件</a>和<a href="#answers-dec26">问答复测</a>。自动化回归两组分别为 515 项和 180 项通过，覆盖范围有重叠，未合并计数。两组均无跳过或失败。</p>
 <pre><code class="language-sh">.venv/bin/python -m pytest -o addopts='' -q --disable-warnings
-.venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_enterprise*.py tests/test_platform_gateway.py tests/test_security_summary.py tests/test_spreadsheet_qa.py
+.venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_enterprise*.py tests/test_platform_gateway.py tests/test_security_summary.py tests/test_spreadsheet_qa.py tests/test_knowledge_qa.py tests/test_video_qa_lookup.py
+node --check web/platform.js
+node --check web/registration.js
 node --check web/app.js
 node --check web/enterprise.js
 </code></pre>
+<h2 id="tests-账号及交互复测">账号及交互复测</h2>
+<p>在临时库启动综合平台和两套资料服务，浏览器通过真实接口操作企业内部账号和免费订阅账号。用模拟收件箱分别完成绑定、改密、重登、申请找回、重设和再次登录。两域均通过。SMTP 传输使用模拟服务，尚待真实收信。公网复测仅使用临时订阅账号改密，未改主管理员密码。</p>
+<p>全片预览操作中发现小窗口的播放按钮可能被裁切。修订布局后用 Chrome 在五种嵌入区域尺寸下检查按钮可见并可点击，最小为 328 × 410。公网视频原片、独立字幕测试副本和版本恢复见<a href="#public-dec26">公网功能验收</a>。<a href="#billing-dec26">计费复测</a>列明自然超时和模拟支付的不同证据。</p>
 <h2 id="tests-历次测试记录">历次测试记录</h2>
 <p>2026-12-12 在 macOS / Apple Silicon、Python 3.13 上分别测试了内部库和商用库。当前启动方式见<a href="#platform">综合平台使用说明</a>。当前不表示Windows/Linux生产环境或最终服务器验收完成。</p>
 <h2 id="tests-自动检查">自动检查</h2>
@@ -2603,7 +2987,14 @@ node --check web/enterprise.js
 <p>2026-12-17 追加验证。反馈者提供的 68,628,276 字节 DWG 转换为约 432 MiB DXF。macOS 本机提取 4,458 条文字记录（约 60 秒，未去重），原 SVG 预览约 423 秒，超过网关 180 秒等待时间。新版在临时库通过 /api/page 返回 4040 × 2958 像素的带水印简化总览，首次请求 22.94 秒，再次请求 0.21 秒，均为 HTTP 200。时间仅代表本机本次结果。企业及网关回归测试共 102 项通过。仍需 Windows 原机复测。</p>
 <p>Windows 复测时，请使用新包，确认安装 dwg2dxf，登录原账号，在资料与知识中心打开同一图纸，检查总览与放大、关闭后再次打开、无权账号拒绝访问。新建空环境时需要重新导入原图。不要覆盖已有数据目录。</p></section><section id="security"><h1 id="security-安全测试报告">安全测试报告</h1>
 <h2 id="security-2026-12-26-范围说明">2026-12-26 范围说明</h2>
-<p><a href="#public-dec26">12 月 26 日公网功能验收记录</a>记录了登录、本人授权资料的在线预览、水印、审计导出、商用 API 调用及临时密钥撤销。角色与文件授权矩阵在独立临时库中核对。公网两个服务共用一台云主机，<a href="#realm-summary">独立部署双库概览</a>说明了计数展示范围。正式独立安全评估及长期留存核对尚未完成。</p>
+<p><a href="#public-dec26">12 月 26 日公网功能验收记录</a>记录了登录、本人授权资料的在线预览、水印、审计导出、商用 API 调用及临时密钥撤销。角色与文件授权矩阵在独立临时库中核对，并用公网内部临时账号复测。公网两个服务共用一台云主机，<a href="#realm-summary">独立部署双库概览</a>说明了计数展示范围。正式独立安全评估及长期留存核对尚未完成。</p>
+<h2 id="security-改密与找回">改密与找回</h2>
+<ul>
+<li>本人修改密码必须验证当前密码，凭证首设除外。旧会话在改密后失效。邮箱验证码按域、账号和用途区分，验证后不可重复使用。临时库验证了并发提交、过期、错误次数、停用、离职和登录名变更。</li>
+<li>备份和恢复测试保留已验证邮箱，未恢复旧会话或在途验证码。用户自行签发的 API 密钥需要在账号设置单独撤销。</li>
+<li>本机模拟 SMTP、浏览器收件及绑定操作。公网临时订阅账号本人改密并重新登录成功，两个域在未配置发信时均提示服务未配置。实际送达和邮件中继权限仍待验证。</li>
+<li>公网员工先后获授不同权限。仅预览可读取带水印图像，允许下载时原件摘要一致，禁止时资料列表不可见，仅问答时在目录中看不到原件但能得到授权答复。测试临时人员均已离职回收并归档。本次为正常界面与授权功能验证，未执行公网渗透测试。</li>
+</ul>
 <h2 id="security-早期开发验证">早期开发验证</h2>
 <p>2026-12-12 · 代码与本机测试范围。不是第三方渗透报告、等保结论或“零漏洞”保证。</p>
 <h2 id="security-已验证边界">已验证边界</h2>

@@ -24,10 +24,12 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDES = ROOT / "docs/数据库改造"
 SECTIONS = [
     ("交付物索引.md", "deliverables", "七项交付物"),
+    ("登录改密与邮箱找回.md", "password-recovery", "登录、改密与找回"),
     ("公网功能验收-2026-12-26.md", "public-dec26", "公网实测与待验"),
     ("七类文件验收简报-2026-12-26.md", "files-dec26", "七类文件本机验收"),
     ("七类文件问答复测-2026-12-26.md", "answers-dec26", "问答复测记录"),
     ("法规每日更新验收-2026-12-26.md", "feeds-dec26", "法规日更记录"),
+    ("计费复测-2026-12-26.md", "billing-dec26", "订阅计费复测"),
     ("独立部署双库概览.md", "realm-summary", "独立部署双库概览"),
     ("操作手册.md", "use", "操作与截图"),
     ("综合平台使用说明.md", "platform", "综合平台说明"),
@@ -46,7 +48,7 @@ DELIVERABLES = {
     "系统源码": ["safety_report/platform_server.py", "web/index.html", "requirements.txt",
                  "requirements-enterprise.txt", "deploy/enterprise/compose.yml",
                  "tools/run_platform.py", "tests/test_platform_gateway.py"],
-    "部署与环境": ["docs/数据库改造/部署与API.md", "docs/数据库改造/环境配置手册.md"],
+    "部署与环境": ["docs/数据库改造/登录改密与邮箱找回.md", "docs/数据库改造/部署与API.md", "docs/数据库改造/环境配置手册.md"],
     "接口API": ["docs/数据库改造/接口API文档.md"],
     "数据库设计": ["docs/数据库改造/架构与数据库设计.md", "docs/数据库改造/数据库初始化结构.sql",
                   "docs/数据库改造/assets/数据库逻辑关系.svg"],
@@ -83,9 +85,9 @@ def build_guide(delivery_date: str) -> None:
 <style>
 :root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#17283b;font:16px/1.85 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 header{padding:40px max(24px,calc((100vw - 1260px)/2));background:#142c43;color:#fff}header p{color:#dbe7f0;max-width:850px}h1{line-height:1.4}h2,h3{line-height:1.55;margin-top:2em}a{color:#105b93;text-decoration:underline;text-underline-offset:3px}header a{color:#fff}
-.layout{max-width:1320px;margin:auto;display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;padding:30px 24px}nav{position:sticky;top:24px;align-self:start}nav a{display:block;padding:10px 12px;margin:3px 0;background:white;border:1px solid #d9e1e8;border-radius:6px;font-size:14px}
+.layout{max-width:1320px;margin:auto;display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;padding:30px 24px}nav{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto}nav a{display:block;padding:10px 12px;margin:3px 0;background:white;border:1px solid #d9e1e8;border-radius:6px;font-size:14px}
 article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px;border:1px solid #d9e1e8;border-radius:10px;scroll-margin-top:16px}section>h1{font-size:28px;border-bottom:1px solid #d9e1e8;padding-bottom:18px}img{display:block;max-width:100%;height:auto;border:1px solid #d9e1e8;border-radius:6px;margin:24px 0}pre{padding:18px;background:#eef3f6;overflow:auto;font-size:13px}code{overflow-wrap:anywhere}p code,li code{background:#eef3f6;padding:2px 4px;border-radius:3px}table{border-collapse:collapse;min-width:600px;width:100%;font-size:14px}td,th{padding:10px 12px;border:1px solid #ccd7e0;vertical-align:top;text-align:left}th{background:#eaf0f4}.table-wrap{overflow:auto;margin:20px 0}.tag{display:inline-block;font-size:13px;background:#dbe9f4;color:#183e5d;padding:3px 10px;border-radius:4px}button{border:1px solid #dbe7f0;padding:9px 14px;background:#fff;color:#17283b;border-radius:5px;cursor:pointer;font:inherit}footer{padding:12px 24px 40px;text-align:center;color:#4a6072}
-@media(max-width:760px){.layout{display:block;padding:16px}nav{position:static;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:20px}nav a{margin:0}section{padding:18px}header{padding:24px}section>h1{font-size:24px}}
+@media(max-width:760px){.layout{display:block;padding:16px}nav{position:static;max-height:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:20px}nav a{margin:0}section{padding:18px}header{padding:24px}section>h1{font-size:24px}}
 @media print{body{background:white;font-size:11pt}header{background:white;color:#17283b;padding:0}header p{color:#17283b}header button,nav{display:none}.layout{display:block;padding:0}section{padding:0;border:0;page-break-before:always}img{max-height:24cm;object-fit:contain}pre{white-space:pre-wrap}table{min-width:0;font-size:9pt}.table-wrap{overflow:visible}}
 </style></head><body><header><span class="tag">本机开发测试版 · DELIVERY_DATE</span>
 <h1>安设智编 · 使用、技术与验收说明</h1><p>本包供开发协作、演示和样本验证。报告、知识与账号使用 8765 综合入口，内外库按各自账号和存储运行。截图供操作对照。</p>
@@ -186,14 +188,16 @@ def main() -> None:
     (folder / "交付说明.txt").write_text(f'''安设智编 · 本机开发测试版 · {delivery_date}
 
 先完整解压，再双击“先读我.html”阅读。
+公网测试站 https://report.lijie.website/ 可选择企业内部账号或订阅账号。仅注册体验请选择「注册订阅账号」。
+改密请到「账号设置 → 修改密码」。邮箱找回需要管理员先配置发信服务，用户提前验证邮箱。详见「登录、改密与找回」。
 本包为源码、启动器、部署配置、操作截图、技术说明与测试记录。
 本包供开发测试，需安装运行环境。不含客户原件、线上数据或运行凭据。{model_note}
 请先看「七项交付物」，按部署和环境手册安装报告及企业库两套环境、Office/视频/CAD工具及本地模型。
 本机只需启动一次工作台，访问 http://127.0.0.1:8765/，在登录页选择「企业内部账号」或「订阅账号」。正式环境按域分开部署。
 Mac启动器已实测。Windows脚本、Linux容器配置需在对应目标系统进一步验收。
 {summary} 九条签字标准与复测要求见「整体验收与签字记录」。
-公网测试站已验证微信和支付宝固定收款码显示和取消，演示请勿转账。官方商户联调待验。本包不含收款码。
-截图来自本机操作。视频验证使用合成样本和授权的本机视频文件，未纳入客户业务准确率验收。
+公网测试站已验证微信和支付宝固定收款码显示、取消及未付款订单自然超时，演示请勿转账。官方商户联调待验。本包不含收款码。
+操作截图来自本机。视频在本机和测试站使用经授权原片及加独立字幕的技术副本验证，原片未随包分发。
 请单独保管主账户凭据及加密密钥。切勿上传到 GitHub 或嵌入分享链接。
 第三方许可与开源复用说明位于 third_party 及架构文档。外部工具和未附带的模型需另行安装并遵守许可。
 ''', encoding="utf-8")

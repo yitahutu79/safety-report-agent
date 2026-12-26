@@ -47,14 +47,14 @@
 
 ## 独立资料库接口
 
-除登录选项、注册、登录、支付通知、静态登录页外都需`Authorization: Bearer <当前域凭据>`。禁止把token放URL。本机响应no-store，无跨域CORS。
+除登录选项、注册、登录、申请找回及重设密码、支付通知、静态登录页外都需`Authorization: Bearer <当前域凭据>`。禁止把token放URL。本机响应no-store，无跨域CORS。
 
 | 路径 | 方法 | 主要参数/用途 |
 | --- | --- | --- |
 | /api/login-options | GET | 当前入口是否开放自助注册，返回 registration_enabled |
 | /api/register | POST | 商用客户注册，字段及状态码见客户注册小节 |
 | /api/login、/api/logout、/api/me | POST/POST/GET | username/password；撤销会话；本人信息 |
-| /api/password、/api/model | POST、GET/POST | 设置登录；主账户配置独立内网模型 |
+| /api/password、/api/model | POST、GET/POST | 本人改密需提供当前密码，首次设置和管理员代设参见本文末节。主账户可配置独立内网模型 |
 | /api/status | GET | 当前realm、适配器状态、模型/支付配置状态 |
 | /api/documents、/api/categories | GET、GET/POST | 筛选q/department/status/classification/category_id；分类name/parent_id/category_id |
 | /api/bulk-update、/api/export-files | POST | files数组按明确ID批量更新（1—10份）；主管理员ids导出ZIP（1—20份、合计200MB） |
@@ -222,3 +222,18 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask "有
 | /api/download | GET | download 和下载授权 |
 
 请求头使用 `Authorization: Bearer <API密钥>`。请勿在地址栏附带密钥。仅接受商用客户账号密钥，账号、文件、套餐及额度继续由商用库校验。浏览器 Cookie 不参与客户接口认证。密钥格式缺失返回 401，需有效订阅时返回 402，密钥到期、撤销、权限不足等返回 403，未开放的路径或方法返回 404，超出频率返回 429。服务端在「审计记录」留存 API 请求日志。客户接口不提供用户管理、项目或订单操作。
+
+## 本人改密和邮箱找回
+
+以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。商用 API 密钥无权调用这些账号接口。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。
+
+| 方法与路径 | 请求字段及返回 |
+| --- | --- |
+| GET /workspace/library/api/recovery/info | 返回 configured、email_masked 和 has_password。configured 表示配置齐全，送达须另验。 |
+| POST /workspace/library/api/password | 本人提交 username、current_password、password。凭证首次设置无旧密码。管理员重设其他授权账号时指定 user_id。成功返回 ok 和 login_required。 |
+| POST /workspace/library/api/recovery/bind-request | 提交 email 和 current_password。校验本人密码后发送绑定码。 |
+| POST /workspace/library/api/recovery/bind-confirm | 提交 email 和 code。成功后返回 ok，绑定或更换本人邮箱。 |
+| POST /api/recovery/request?realm=internal | 无需登录。提交 realm、username、email。订阅账号将查询参数与正文的 realm 同时改为 commercial。服务可用时，对格式正确的申请统一返回 ok，账号匹配后异步投递。 |
+| POST /api/recovery/reset?realm=internal | 提交 realm、username、email、code、password。域选择规则同上。重置成功返回 ok，随后需要重新登录。 |
+
+独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。参数有误或验证码失效返回 400，身份校验失败返回 401 或 403，请求过频可返回 429，未配置发信服务返回 503。错误说明在 error 字段。验证码、密码和授权码不得记入客户端日志。

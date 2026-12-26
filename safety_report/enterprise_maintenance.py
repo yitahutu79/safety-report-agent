@@ -5,6 +5,12 @@ from pathlib import Path
 from .enterprise_store import EnterpriseStore
 
 
+def _clear_ephemeral_auth(connection):
+    # A restored snapshot must not restore cookies or unused email codes.
+    connection.execute("DELETE FROM sessions")
+    connection.execute("DELETE FROM recovery_challenges")
+
+
 def backup(store, target):
     target = Path(target)
     if target.exists():
@@ -17,6 +23,7 @@ def backup(store, target):
 
             with sqlite3.connect(database) as dest:
                 source.backup(dest)
+                _clear_ephemeral_auth(dest)
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
             archive.add(database, arcname="catalog.sqlite3")
@@ -72,6 +79,8 @@ def restore(archive, target, realm, key):
         target.mkdir(mode=0o700, parents=True)
         tar.extractall(target, filter="data")
     s = EnterpriseStore(target, realm, key)
+    with s.connect() as dest:
+        _clear_ephemeral_auth(dest)
     s.audit("offline-operator", "encrypted_restore")
     return {"realm": realm, "database_check": "ok"}
 

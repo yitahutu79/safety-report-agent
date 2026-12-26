@@ -275,3 +275,25 @@ def test_send_failure_is_redacted_and_invalidates_code(account, outbox, monkeypa
     for invalid in ("", "malformed", "valid@example.test\nBcc: invalid@example.test", "a@b..c"):
         with pytest.raises(ValueError, match="有效的邮箱"):
             s.bind_email_start(user, invalid, PASSWORD)
+
+
+def test_restore_preserves_email_but_not_unused_codes_or_sessions(account, outbox, tmp_path):
+    from safety_report.enterprise_maintenance import backup, restore
+
+    store, user = account
+    bind(account, outbox)
+    store.password_reset_start(LOGIN, EMAIL)
+    code = outbox[-1][-1]
+    archive, directory = tmp_path / "archive.aesgcm", tmp_path / "restored"
+    backup(store, archive)
+    with store.connect() as source:
+        assert source.execute("SELECT count(*) FROM sessions").fetchone()[0]
+        assert source.execute("SELECT count(*) FROM recovery_challenges").fetchone()[0] == 1
+    restore(archive, directory, "internal", b"x" * 32)
+    restored = EnterpriseStore(directory, "internal", b"x" * 32)
+    with restored.connect() as dest:
+        assert dest.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
+        assert dest.execute("SELECT count(*) FROM recovery_challenges").fetchone()[0] == 0
+    assert restored.recovery_info(user)["email_masked"] == store.recovery_info(user)["email_masked"]
+    with pytest.raises(ValueError, match="验证码"):
+        restored.password_reset_finish(LOGIN, EMAIL, code, NEW)
