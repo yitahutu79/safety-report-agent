@@ -551,7 +551,7 @@ const views = {
       ["适配器", "状态"],
       Object.entries(info.capabilities).map(
         ([k, v]) =>
-          `<tr><td>${esc({ office: "Office转PDF / 旧格式转换", cad_dwg: "DWG转换", cad_dxf: "DXF解析", video: "视频帧和字幕", asr: "本地语音识别", pdf: "PDF原件预览", images: "图片预览", ocr: "离线OCR模型" }[k] || k)}</td><td>${status(v ? "completed" : "failed")}</td></tr>`,
+          `<tr><td>${esc({ office: "Office 整体转换环境", office_writer: "Word 预览 · Writer", office_calc: "Excel 预览 · Calc", office_impress: "PPT 预览 · Impress", cad_dwg: "DWG转换", cad_dxf: "DXF解析", video: "视频帧和字幕", asr: "本地语音识别", pdf: "PDF原件预览", images: "图片预览", ocr: "离线OCR模型" }[k] || k)}</td><td>${status(v ? "completed" : "failed")}</td></tr>`,
       ),
     )}<p class="hint">缺失依赖会阻止相应格式处理，不会伪报解析成功。模型：${info.local_model_configured ? "已配置独立内网服务" : "未配置，请由管理员设置启动环境"}。</p></section><section class="panel"><h2>隔离与留存</h2><p>${esc(info.storage)}</p><p class="hint">当前页面只连接${esc(names[info.realm])}。另一个库需在另一实例独立登录。审计最早记录：${esc(date(stats.audit_oldest))}；日志不自动删除，生产环境需配置备份与磁盘告警。</p></section>`;
   },

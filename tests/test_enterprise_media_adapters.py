@@ -103,3 +103,21 @@ def test_video_answer_time_is_verified_against_same_citation():
     assert not _supported_facts("视频第19秒的字幕为“退回家”。", evidence)
     assert _supported_facts("在19秒处画面显示退回去。", evidence)
     assert _supported_facts("第19秒画面显示退回去。第20秒可听见别逼我动手。", evidence)
+
+
+def test_writer_only_office_does_not_imply_excel_or_powerpoint(tmp_path, monkeypatch):
+    launcher = tmp_path / "program" / "soffice"
+    launcher.parent.mkdir()
+    launcher.touch(mode=0o755)
+    registry = tmp_path / "share" / "registry"
+    registry.mkdir(parents=True)
+    (registry / "writer.xcd").touch()
+    monkeypatch.setattr(media.sys, "platform", "linux")
+    monkeypatch.setattr(media, "office", lambda: str(launcher))
+    status = media.capabilities()
+    assert status["office_writer"] and not any(status[k] for k in ("office", "office_calc", "office_impress"))
+    with pytest.raises(ValueError, match="Calc"):
+        media.convert_office(tmp_path / "tasks.xlsx", tmp_path)
+    for module in ("calc", "impress"):
+        (registry / (module + ".xcd")).touch()
+    assert media.capabilities()["office"]

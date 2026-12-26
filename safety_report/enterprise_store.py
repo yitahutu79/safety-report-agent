@@ -842,7 +842,7 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
             # Two libraries may contain the same official revision.
             locator = chunk.get("locator") or ""
             key = (chunk.get("source_url") or chunk["document_id"], chunk.get("source_heading"),
-                   chunk.get("text", ""), locator if locator.startswith("video[") else "")
+                   chunk.get("text", ""), locator if locator.startswith(("video[", "xl/worksheets/")) else "")
             if key not in seen:
                 seen.add(key)
                 unique.append(chunk)
@@ -850,7 +850,12 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
         literal = single_character_matches(chunks, query, limit) if match_mode == "hybrid" else None
         from .knowledge_qa import article_matches
         articles = article_matches(query, chunks) if match_mode == "hybrid" and at is None and not report else None
-        if articles is not None:
+        from .rag_workbench import spreadsheet_matches
+        cells = (spreadsheet_matches(query, chunks)
+                 if match_mode == "hybrid" and at is None and not report and articles is None else None)
+        if cells is not None:
+            result, mode, warning = cells[:limit], "spreadsheet", ""
+        elif articles is not None:
             result, mode, warning = articles[:limit], "article", ""
         elif literal is not None:
             result, mode, warning = literal, "literal", ""
@@ -886,7 +891,7 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                     warning = index.semantic_error
                 finally:
                     index.close()
-        if not report and not reusable and match_mode == 'hybrid' and at is None and literal is None and articles is None:
+        if not report and not reusable and match_mode == 'hybrid' and at is None and literal is None and articles is None and cells is None:
             result = prioritize_video(chunks, result, query, limit)
         refs = sorted({f"{x['document_id']}:v{x['document_revision']}" for x in result})
         self.audit(u["id"], "qa_retrieve" if qa else "search", ",".join(refs) or "0")

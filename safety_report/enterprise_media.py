@@ -51,10 +51,29 @@ def run(args, timeout=120, env=None):
     return result.stdout
 
 
+def office_modules(engine):
+    """The launcher alone is present even on a Writer-only Debian install."""
+    enabled = bool(engine and os.access(engine, os.X_OK))
+    names = ("writer", "calc", "impress")
+    if not enabled:
+        return {key: False for key in names}
+    root = Path(engine).resolve().parent.parent
+    registry = root / ("Resources" if sys.platform == "darwin" else "share") / "registry"
+    # Alternate builds can ship a single combined registry. Only infer individual
+    # missing modules if at least one of the split registrations is present.
+    modules = {key: (registry / (key + ".xcd")).is_file() for key in names}
+    return modules if any(modules.values()) else {key: enabled for key in names}
+
+
 def convert_office(source, out, extension="pdf"):
     engine = office()
     if not engine:
         raise ValueError("未安装LibreOffice，无法预览或转换此Office格式")
+    module = {".doc": "writer", ".docx": "writer", ".odt": "writer",
+              ".xls": "calc", ".xlsx": "calc", ".ods": "calc",
+              ".ppt": "impress", ".pptx": "impress", ".odp": "impress"}.get(source.suffix.lower())
+    if module and not office_modules(engine)[module]:
+        raise ValueError("当前服务器缺少 LibreOffice " + module.title() + "，请管理员安装后重试预览")
     profile = out / "profile"
     profile.mkdir(exist_ok=True)
     security = profile / "user"
@@ -744,13 +763,14 @@ def capabilities():
         cad = find_spec("ezdxf") is not None
     except ValueError:
         cad = False
-    engine = office()
+    modules = office_modules(office())
     models = Path(os.environ.get("ENTERPRISE_MODELS_DIR",
                                 Path(__file__).resolve().parent.parent / ".enterprise/models"))
     speech = Path(os.environ.get("ENTERPRISE_ASR_MODEL", models / "whisper-small"))
     recognition = Path(os.environ.get("SAFETY_OCR_MODELS_DIR", models / "rapidocr"))
     return {
-        "office": bool(engine and os.access(engine, os.X_OK)),
+        "office": all(modules.values()),
+        **{"office_" + name: ready for name, ready in modules.items()},
         "cad_dwg": bool(cad and program("dwg2dxf")),
         "video": bool(program("ffmpeg") and program("ffprobe")),
         "asr": find_spec("faster_whisper") is not None and all(

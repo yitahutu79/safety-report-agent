@@ -129,3 +129,16 @@ def test_delete_preserves_other_cached_documents(project):
     result = server.analyze_project(project)
     assert result["intake_update"]["vectors"]["removed"] == 1
     assert not result["chunks"] and not result["fields"][0]["value"]
+
+
+def test_low_memory_vector_options_keep_offline_and_reuse(project, monkeypatch):
+    monkeypatch.setenv("SAFETY_LOCAL_EMBEDDINGS_ONLY", "1")
+    monkeypatch.setenv("ANSHE_LOW_MEMORY", "1")
+    data = [{"id": "a", "text": "已有原件"}]
+    for i in range(2):
+        ix = documents.HybridEvidenceIndex(data, project / "small", previous_chunks=data if i else [])
+        assert ix.client and ix.client.local_inference_batch_size == 1
+        assert ix.embedding_options == {"local_files_only": True, "threads": 1, "enable_cpu_mem_arena": False}
+        assert ix.changes["reused"] == i
+        ix.close()
+        assert ix.client is None

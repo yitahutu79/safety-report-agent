@@ -131,3 +131,21 @@ def test_valid_id_does_not_prove_a_fabricated_statement():
     assert "第八十条" not in str(result)
     result=knowledge_qa.answer_question("《测试标准》第九条？",evidence,{},complete=lambda *_:pytest.fail())
     assert not result["paragraphs"]
+
+
+def test_explicit_law_title_lookup_preserves_citation_and_distinguishes_judgment():
+    item = {"id": "s", "source": "规定.docx", "locator": "body[12]",
+            "text": "第一条 根据《中华人民共和国安全生产法》等法律、行政法规，制定本规定。"}
+    calls = []
+    def model(*args, **kwargs):
+        calls.append(1)
+        return {"paragraphs": [], "missing": ["需核对更多依据"]}
+    result = knowledge_qa.answer_question("第一条明确提到了哪一部法律？仅回答法律名称。", [item], {}, complete=model)
+    assert not calls and not result["missing"]
+    assert result["paragraphs"] == [{"text": "《中华人民共和国安全生产法》", "evidence_ids": ["s"]}]
+    assert result["sources"][0]["clauses"] == ["第一条"]
+    for q, row in [("第一条中提到的法律是否适用？列出法律名称", item),
+                   ("第一条的法律名称？", {**item, "text": item["text"] + "第二条 其他要求。"}),
+                   ("第一条依据哪一部法律？", {**item, "text": item["text"] + "另见《其他法律》。"})]:
+        assert knowledge_qa.answer_question(q, [row], {}, complete=model)["missing"]
+    assert len(calls) == 3

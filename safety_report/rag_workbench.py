@@ -3,6 +3,40 @@ from .documents import HybridEvidenceIndex, EvidenceIndex, tokens
 import re
 
 
+_CELL = re.compile(r"(?<![A-Z0-9_$.-])\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?![A-Z0-9_$.\-])", re.I | re.ASCII)
+_SHEET_ROW = re.compile(r"xl/worksheets/sheet(\d+)\.xml:row\[(\d+)\]", re.I)
+
+
+def spreadsheet_matches(query, chunks):
+    """Resolve a single explicit cell within already-authorized worksheet rows."""
+    import unicodedata
+
+    query = unicodedata.normalize("NFKC", query)
+    if not re.search(r"单元格|表头|工作表|Excel|\.xlsx?|sheet\s*\d+|字段名", query, re.I):
+        return None
+    cells = _CELL.findall(query)
+    if len(cells) != 1 or re.search(r"型号|机型|牌号|化学式", query):
+        return None
+    column, row = cells[0]
+    coordinate = column.upper() + row
+    sheet = re.search(r"sheet\s*(\d+)|第\s*(\d+)\s*(?:张|个)?\s*工作表", query, re.I)
+    number = (sheet[1] or sheet[2]) if sheet else None
+    files = re.findall(r"《([^》]+\.xlsx?)》", query, re.I)
+    hits = []
+    for chunk in chunks:
+        address = _SHEET_ROW.fullmatch(chunk.get("locator") or "")
+        if not address or address[2] != row or (number and address[1] != number):
+            continue
+        if files and chunk.get("source") not in files:
+            continue
+        for cell in re.split(r" \| (?=[A-Za-z]{1,3}\d+=)", chunk.get("text", "")):
+            key, _, value = cell.partition("=")
+            if key.strip().upper() == coordinate and value.strip():
+                hits.append({**chunk, "text": cell})
+                break
+    return hits
+
+
 def search_project(chunks, index_path, query, limit):
     from .video_search import prioritize_video, question_time, single_character_matches, time_distance
     literal = single_character_matches(chunks, query, limit)
@@ -17,6 +51,9 @@ def search_project(chunks, index_path, query, limit):
     articles = article_matches(query, chunks)
     if articles is not None:
         return articles[:limit], "article", ""
+    cells = spreadsheet_matches(query, chunks)
+    if cells is not None:
+        return cells[:limit], "spreadsheet", ""
     index = HybridEvidenceIndex(chunks, index_path)
     try:
         results = index.search(query, max(limit*3,20))

@@ -16,11 +16,20 @@ def _engine():
     from rapidocr import RapidOCR
 
     folder=os.environ.get('SAFETY_OCR_MODELS_DIR')
+    options = {}
+    if os.getenv('ANSHE_LOW_MEMORY') == '1':
+        options.update({
+            'Global.max_side_len': 1600,
+            'Det.limit_type': 'max', 'Det.limit_side_len': 1280,
+            'Cls.cls_batch_num': 1, 'Rec.rec_batch_num': 1,
+            'EngineConfig.onnxruntime.intra_op_num_threads': 1,
+            'EngineConfig.onnxruntime.inter_op_num_threads': 1,
+        })
     if folder:
         root=Path(folder);names={'Det':'PP-OCRv6_det_small.onnx','Rec':'PP-OCRv6_rec_small.onnx','Cls':'ch_ppocr_mobile_v2.0_cls_mobile.onnx'}
         if not all((root/name).is_file() for name in names.values()):raise ValueError('离线OCR模型未准备，禁止运行期自动联网下载')
-        return RapidOCR(params={f'{key}.model_path':str(root/name) for key,name in names.items()})
-    return RapidOCR()
+        options.update({f'{key}.model_path':str(root/name) for key,name in names.items()})
+    return RapidOCR(params=options) if options else RapidOCR()
 
 
 def recognize_pdf_page(path, page_index):
@@ -30,7 +39,8 @@ def recognize_pdf_page(path, page_index):
         with closing(pdf[page_index]) as page:
             width, height = page.get_size()
             # Bound the raster size, including for large-format drawings.
-            with closing(page.render(scale=min(4, 2800 / max(width, height)))) as bitmap, BytesIO() as image:
+            max_side = 1600 if os.getenv('ANSHE_LOW_MEMORY') == '1' else 2800
+            with closing(page.render(scale=min(4, max_side / max(width, height)))) as bitmap, BytesIO() as image:
                 bitmap.to_pil().save(image, format="PNG")
                 png = image.getvalue()
 

@@ -271,7 +271,15 @@ class HybridEvidenceIndex(EvidenceIndex):
         if path and (chunks or (sync_only and Path(path).exists())):
             try:
                 from qdrant_client import QdrantClient, models
-                self.client = QdrantClient(path=str(path))
+                # Small servers also run PDF/OCR workers. Avoid holding a large ONNX
+                # arena or embedding dozens of long rows in a single inference.
+                low_memory = os.getenv("ANSHE_LOW_MEMORY") == "1"
+                self.embedding_options = {}
+                if os.getenv("SAFETY_LOCAL_EMBEDDINGS_ONLY") == "1":
+                    self.embedding_options["local_files_only"] = True
+                if low_memory:
+                    self.embedding_options.update(threads=1, enable_cpu_mem_arena=False)
+                self.client = QdrantClient(path=str(path), local_inference_batch_size=1 if low_memory else None)
                 self.models = models
                 self.collection = "project_evidence"
                 collection_exists = self.client.collection_exists(self.collection)
@@ -285,9 +293,6 @@ class HybridEvidenceIndex(EvidenceIndex):
             except Exception as exc:
                 self.semantic_error = str(exc)[:400]
                 self.close()
-                if self.client:
-                    self.client.close()
-                self.client = None
 
     def _sync_vectors(self, previous_chunks, rebuild, exists):
         """Compare actual point IDs and text, including after interrupted or equal-size updates."""
@@ -318,7 +323,7 @@ class HybridEvidenceIndex(EvidenceIndex):
             ids.append(pid)
             payload.append({"evidence_id": eid, "embedding_hash": fingerprint})
             vectors.append(self.models.Document(text=text, model=self.MODEL,
-                options={"local_files_only": True} if os.environ.get("SAFETY_LOCAL_EMBEDDINGS_ONLY") == "1" else None))
+                options=self.embedding_options or None))
         stale = list(stored.keys() - self.point_ids.keys())
         if stale:
             self.client.delete(self.collection, points_selector=self.models.PointIdsList(points=stale), wait=True)
@@ -333,7 +338,7 @@ class HybridEvidenceIndex(EvidenceIndex):
         if self.client:
             try:
                 points = self.client.query_points(self.collection,
-                    query=self.models.Document(text=query, model=self.MODEL,options={"local_files_only":True} if os.environ.get("SAFETY_LOCAL_EMBEDDINGS_ONLY")=="1" else None), limit=max(limit * 3, 20)).points
+                    query=self.models.Document(text=query, model=self.MODEL,options=self.embedding_options or None), limit=max(limit * 3, 20)).points
                 semantic = [self.by_id[self.point_ids[str(point.id)]] for point in points if str(point.id) in self.point_ids]
             except Exception as exc:
                 self.semantic_error = str(exc)[:400]
@@ -348,6 +353,11 @@ class HybridEvidenceIndex(EvidenceIndex):
         if self.client:
             self.client.close()
             self.client = None
+            if os.getenv("ANSHE_LOW_MEMORY") == "1":
+                # Qdrant may retain the model through reference cycles after closing
+                # the on-disk client. Reclaim before starting the next OCR worker.
+                import gc
+                gc.collect()
 
     def __del__(self):
         self.close()

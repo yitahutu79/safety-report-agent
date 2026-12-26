@@ -218,6 +218,9 @@ def prepare_evidence(question, evidence, splitter=None):
         clean=text
         if len(clean)<=900 or ('经营范围' in question and '经营范围' in clean and len(clean)<=1800):
             prepared.append({**item,'text':clean});continue
+        if re.search(r"首页标题|文书类型|只回答标题", question) and not re.search(r"分析|是否|判断|适用|风险", question):
+            prepared.append({**item, 'text': clean[:900]})
+            continue
         pieces = splitter.split_text(clean)
         if not pieces:
             continue
@@ -231,6 +234,24 @@ def prepare_evidence(question, evidence, splitter=None):
         excerpt = "\n…\n".join(pieces[i] for i in sorted(chosen))
         prepared.append({**item, 'text': excerpt})
     return prepared
+
+
+def _explicit_law_name(question, known):
+    """Answer only an unambiguous lookup of a law named in a single article."""
+    if len(known) != 1 or not re.search(r"法律(?:的)?(?:全名|名称)|哪一?部法律", question):
+        return None
+    if re.search(r"是否|适用|解释|分析|目的|效力|现行|有效|风险|合规|为什么|原因|概括|总结|判[断定]|哪一?年|时间|日期|编号|哪些|分别|以及|并|同时|列举", question):
+        return None
+    item = next(iter(known.values()))
+    text = item["text"].strip()
+    if len(item["clauses"]) != 1 or not text.startswith(item["clauses"][0]):
+        return None
+    if len(re.findall(rf"第\s*{_ORDINAL}\s*条", text)) != 1:
+        return None
+    names = re.findall(r"《([^《》\n]{2,80})》", text)
+    if len(names) != 1 or not names[0].endswith("法"):
+        return None
+    return {"paragraphs": [{"text": "《" + names[0] + "》", "evidence_ids": [item["id"]]}], "missing": []}
 
 
 def answer_question(question, evidence, config, cancel_event=None, complete=None, splitter=None):
@@ -259,12 +280,28 @@ def answer_question(question, evidence, config, cancel_event=None, complete=None
         for item in known.values()]}
     uncertain = {i for i, item in known.items() if item.get("video_match") in {"同音候选", "近似候选"}}
     system = SYSTEM
+    if (re.search(r"中文名称|全名|表头|只回答.{0,8}(?:标题|文书类型|图名|名称)|字段名", question)
+            and not re.search(r"分析|判断|是否|风险|合规|结论|适用|有效|为什么|原因|解释", question)):
+        system += ("\n这是简短的名称查询。只给问题指定的名称或字段值，除必要的名称外不扩写、不推断类别或用途，"
+                   "严格遵守用户限定和省略项。若多个来源给出不同名称，分别列出并分别引用。"
+                   "已完整回答所问内容时，missing 必须是空数组 []，不提示无关的缺口或建议。"
+                   "所问内容本身缺证、冲突或不明确时，保留相应缺口，不要猜测。")
+        if "文书类型" in question and re.search(r"(?:不写|不含|省略|去掉|排除|不要).{0,6}(?:省份|地名|地域)", question):
+            system += ("用户要求去掉地区。请只从标题中提取去掉行政区前缀后剩余的文书类别。"
+                       "例如标题为‘某省审查意见书’，应只答‘审查意见书’。不要保留省名。")
+        if all((s.get("locator") or "").startswith("xl/worksheets/") for s in known.values()):
+            system += ("不同工作表的字段各自独立，并非相互矛盾。每表单独生成一个段落，"
+                       "每段 text 只写等号后的字段名称，并引用本表证据。不要合并、推断版本、增加编号。")
+        if "图名" in question:
+            system += "请核对所有相关图名，多项同时存在时，各独立列出并分别引用，不推测扩展名称。"
     if uncertain:
         for row in payload["evidence"]:
             if row["id"] in uncertain:
                 row["video_match"] = known[row["id"]]["video_match"]
         system += "标记为同音或近似候选的视频片段仅用于定位。说明识别差异并提示核对原视频，不能把查询词当作已说出的原话，不能据此确定事实。"
-    response = complete(system, payload, config, max_tokens=2500, cancel_event=cancel_event)
+    response = _explicit_law_name(question, known) if focused else None
+    if response is None:
+        response = complete(system, payload, config, max_tokens=2500, cancel_event=cancel_event)
     paragraphs, missing = response.get('paragraphs'), response.get('missing')
     if not isinstance(paragraphs, list) or len(paragraphs) > 10 or not isinstance(missing, list) or len(missing) > 12:
         raise ValueError('模型未返回符合要求的回答结构，请更换模型或重试')
