@@ -93,3 +93,26 @@ body.unified-platform #knowledge-qa{display:none!important}
 #login button[hidden] {display:none}
 /* The payment dialog is modal within its frame. Avoid clipping it on short screens. */
 #platform-library-frame {min-height:min(620px,calc(100dvh - 100px))}
+
+/* Account recovery shares the current theme and scrolls on short displays. */
+#login .login-card {max-height:calc(100dvh - 36px);overflow:auto}
+#login #open-recovery {
+  display:block; margin:6px 0 0 auto; width:auto; min-height:34px; padding:4px 2px;
+  font-size:14px; color:inherit; background:transparent; box-shadow:none; border:none;
+}
+#login #open-recovery:hover {text-decoration:underline}
+#login #recovery-form {width:min(430px,92vw);padding:clamp(18px,4vw,30px)}
+#login #recovery-form label {margin-top:12px}
+#login #recovery-form input {margin-top:5px}
+#login #recovery-form .verification-row {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:6px;
+}
+#login #recovery-form .verification-row input {margin:0;min-width:0}
+#login #recovery-send {width:auto; margin:0; padding-inline:12px; font-size:14px}
+#login :is(#login-success,#recovery-message:not(:empty)) {
+  margin-top:12px; padding:9px 12px; border-radius:8px;
+  background:#e9f5ed; color:#185536; font-size:14px; line-height:1.5;
+}
+#login #recovery-message.verification-error:not(:empty) {background:#fff0f2;color:#8a2435}
+#login #recovery-message:empty {display:none}
+#login #recovery-form input[type="email"] {display:block;width:100%;box-sizing:border-box}

@@ -20,6 +20,7 @@ _LABEL = (
 )
 _CLAUSE = re.compile(_LABEL)
 _STANDARD_HEADING = re.compile(rf'{_DOTTED}(?=\s+[^\W\d_])')
+_IPV4_FOOTER = re.compile(r'((?:\d{1,3}\.){3}\d{1,3})(?=\s*(?::\s*\d{1,5}\b|[/#?]|$))')
 _REFERENCE = re.compile(
     rf'《(?P<title>[^《》\n]{{2,120}})》\s*(?:中的?|的)?\s*(?P<titled>{_LABEL}|{_DOTTED})'
     rf'|(?P<label>{_LABEL})'
@@ -60,9 +61,14 @@ def _clauses(text, locator):
     normalized_locator = unicodedata.normalize('NFKC', locator or '').strip()
     lines = unicodedata.normalize('NFKC', text).splitlines()
     if _CLAUSE.fullmatch(normalized_locator) or re.fullmatch(_DOTTED, normalized_locator):
-        lines.insert(0, normalized_locator)
+        labels[_clause_key(normalized_locator)] = normalized_locator
     for line in lines:
         line = line.lstrip(' \t#')
+        # OCR footers can start with a bare IPv4 address or an IP:port/path URL.
+        # Preserve explicit locators and numbered headings such as “3.2.1.4 消防设施”.
+        address = _IPV4_FOOTER.match(line)
+        if address and all(int(part) <= 255 for part in address[1].split('.')):
+            continue
         match = _CLAUSE.match(line) or _STANDARD_HEADING.match(line) or re.fullmatch(_DOTTED, line)
         if match:
             label = match.group().strip()

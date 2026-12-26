@@ -449,3 +449,58 @@ def test_customer_api_v1_uses_only_commercial_customer_keys(commercial_gateway):
     assert request(port, 'POST', '/workspace/library/api/revoke-key',
                    json.dumps({'id':key['id']}), **cookie)[0] == 200
     assert request(port, 'GET', prefix+'me', **auth)[0] == 403
+
+
+def test_recovery_unavailable_and_route_selection(commercial_gateway, monkeypatch):
+    _, port, _ = commercial_gateway
+    monkeypatch.delenv("ANSHE_SMTP_HOST", raising=False)
+    data = json.dumps(dict(realm="commercial", username=SIGNUP["username"], email="person@example.org"))
+    endpoint = "/api/recovery/request?realm="
+    assert request(port, "POST", endpoint + "internal", data)[0] == 400
+    assert request(port, "POST", endpoint + "commercial&realm=internal", data)[0] == 400
+    assert request(port, "POST", endpoint + "commercial", data, Origin="https://example.org")[0] == 401
+    status, _, payload = request(port, "POST", endpoint + "commercial", data)
+    assert status == 503 and "未配置" in payload["error"]
+
+
+def test_recover_free_account_through_gateway(commercial_gateway, monkeypatch):
+    from queue import Queue
+    from safety_report import enterprise_recovery as recovery
+
+    _, port, _ = commercial_gateway
+    messages = Queue()
+    monkeypatch.setattr(recovery, "smtp_settings", lambda: object())
+    monkeypatch.setattr(recovery, "send_recovery_email",
+                        lambda _, email, realm, purpose, code: messages.put((realm, purpose, code)))
+    path = "/workspace/library/api/"
+    assert request(port, "POST", "/api/register", json.dumps(SIGNUP))[0] == 201
+
+    def post(url, data, **headers):
+        return request(port, "POST", url, json.dumps(data), **headers)
+
+    credentials = dict(SIGNUP, realm="commercial")
+    cookie = post("/api/login", credentials)[1]["Set-Cookie"].split(";")[0]
+    assert request(port, "GET", path+"recovery/info", Cookie=cookie)[2] == {
+        "configured": True, "has_password": True, "email_masked": "",
+    }
+    assert post(path+"password", dict(SIGNUP, password="Changed_2026"), Cookie=cookie)[0] == 403
+    address = "member@example.org"
+    bind = {"email": address, "current_password": SIGNUP["password"]}
+    assert post(path+"recovery/bind-request", bind, Cookie=cookie)[0] == 200
+    realm, purpose, code = messages.get(timeout=3)
+    assert (realm, purpose) == ("commercial", "bind")
+    assert post(path+"recovery/bind-confirm", dict(email=address, code=code), Cookie=cookie)[0] == 200
+    assert request(port, "GET", path+"recovery/info", Cookie=cookie)[2]["email_masked"] == "m***@example.org"
+    account = dict(realm=realm, username=SIGNUP["username"], email=address)
+    start = "/api/recovery/request?realm=commercial"
+    assert post(start, dict(account, username="missing"))[2] == {"ok": True}
+    assert post(start, account)[2] == {"ok": True}
+    realm, purpose, code = messages.get(timeout=3)
+    assert (realm, purpose) == ("commercial", "reset")
+    finish = "/api/recovery/reset?realm=commercial"
+    reset = dict(account, code=code, password="New_Test_Password_2026")
+    assert post(finish, reset)[0] == 200
+    assert post(finish, reset)[0] == 400
+    assert request(port, "GET", path+"me", Cookie=cookie)[0] in {401, 403}
+    assert post("/api/login", credentials)[0] in {401, 403}
+    assert post("/api/login", dict(credentials, password=reset["password"]))[0] == 200

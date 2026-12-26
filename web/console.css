@@ -512,10 +512,13 @@ dialog::backdrop {
   user-select: none;
   -webkit-user-select: none;
 }
-#detail:has(.preview-wrap) {
+#detail[open]:has(.preview-wrap) {
   padding: 0;
-  overflow: hidden;
-  max-height: 96vh;
+  display: grid;
+  height: 94dvh;
+  max-height: 96dvh;
+  grid-template-rows: auto minmax(0,1fr);
+  overflow: auto;
 }
 #detail:has(.preview-wrap) .dialog-head {
   margin: 0;
@@ -530,12 +533,20 @@ dialog::backdrop {
 }
 #detail:has(.preview-wrap) #close-detail { flex-shrink: 0; }
 #detail-content { position: relative; }
+/* Keep the playback and page buttons visible even when the controls wrap in a short iframe. */
+#detail-content:has(.preview-wrap) {
+  display: grid;
+  grid-template-rows: minmax(90px,1fr) auto;
+  min-height: 0;
+}
+#detail-content .preview-stage { min-height: 0; }
 .preview-wrap {
   background: #edf1f6;
   padding: 14px;
   overflow: auto;
   overscroll-behavior: contain;
-  height: calc(94vh - 146px);
+  height: 100%;
+  min-height: 0;
   box-sizing: border-box;
   border-block: 1px solid var(--line);
 }
@@ -676,7 +687,7 @@ dialog::backdrop {
   padding: 4px 12px;
 }
 @media (max-width: 560px) {
-  .preview-wrap { padding: 5px; height: calc(94vh - 176px); }
+  .preview-wrap { padding: 5px; }
   .page-controls { gap: 6px; padding: 6px; font-size: 13px; }
   .page-controls button { padding-inline: 7px; }
 }
@@ -916,7 +927,8 @@ header > button {
   grid-template-columns: minmax(0, 1fr) clamp(290px, 31%, 395px);
 }
 .regulation-guide {
-  height: calc(94vh - 146px);
+  height: 100%;
+  min-height: 0;
   padding: 18px;
   overflow: auto;
   border: 1px solid var(--line);
@@ -940,9 +952,11 @@ header > button {
 .regulation-guide details { border-top: 1px solid var(--line); }
 #detail-content:has(.regulation-guide) .page-controls { grid-column: 1 / -1; }
 @media (max-width: 850px) {
-  #detail-content:has(.regulation-guide) { grid-template-columns: minmax(0, 1fr); }
-  #detail:has(.regulation-guide) .preview-wrap { height: max(120px, calc(65vh - 155px)); }
-  .regulation-guide { height: 26vh; padding: 12px 16px; }
+  #detail-content:has(.regulation-guide) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(90px, 3fr) minmax(90px, 2fr) auto;
+  }
+  .regulation-guide { padding: 12px 16px; }
   .guide-title { margin: 0; }
 }
 
@@ -1035,4 +1049,56 @@ header > button {
   .pay-options button{gap:6px}
   .pay-brand{flex-shrink:0}
   .cashier footer{position:sticky; bottom:0;background:var(--paper)}
+}
+
+/* Login, verified email and the account password dialog. */
+#open-recovery {
+  display: block;
+  margin: 6px 0 0 auto;
+  padding: 4px 2px;
+  min-height: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 14px;
+}
+#open-recovery:hover {text-decoration: underline}
+#login-success, #recovery-message:not(:empty), #bind-email-message:not(:empty) {
+  margin-top: 12px;
+  background: #e9f5ed;
+  color: #185536;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+#recovery-message.verification-error:not(:empty),
+#bind-email-message.verification-error:not(:empty),
+.account-form .verification-error:not(:empty) {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #fff0f2;
+  color: #8a2435;
+}
+#recovery-form label, #bind-email-form label {margin-top: 12px}
+.verification-row {display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; margin-top: 6px}
+.verification-row button {padding-inline: 12px; font-size: 14px}
+.verification-row input {min-width: 0; margin: 0}
+#account-security .account-setting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+#account-security .account-setting:last-child {padding-bottom: 0}
+#account-security .account-setting > div {flex: 1 1 225px; overflow-wrap: anywhere}
+#account-security .account-setting .hint {margin: 4px 0 0}
+#detail:has(.account-form) {width: min(470px,94vw)}
+.account-form .form-grid {grid-template-columns: minmax(0,1fr)}
+.account-form .verification-error:empty {display:none}
+@media(max-width:490px) {
+  #login-view {padding: 12px}
+  .login-box, #detail:has(.account-form) {padding: 18px}
 }

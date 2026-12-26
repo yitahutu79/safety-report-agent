@@ -301,6 +301,19 @@
     if(value.registration_enabled && value.realms.includes('commercial')){
       window.setupCustomerRegistration(loginForm,q('#platform-username'),q('#password'),select);
     }
+    window.setupPasswordRecovery(loginForm,q('#platform-username'),q('#password'),select);
+    let updated;
+    try {
+      const saved = sessionStorage.getItem('anshe-password-updated');
+      sessionStorage.removeItem('anshe-password-updated');
+      if (saved) updated = JSON.parse(saved);
+    } catch { /* Login and first-run setup also work without browser storage. */ }
+    if (updated) {
+      const {realm, username} = updated;
+      window.showPasswordUpdated(loginForm, q('#platform-username'), username);
+      if (value.realms.includes(realm)) select.value = realm;
+      q('#password').focus();
+    }
     offerSetup(value.setup, select);
   }).catch(()=>{q('#login-error').textContent='无法读取登录选项，请刷新后重试。';});
   loginForm.onsubmit=async(event)=>{event.preventDefault();await login();};
@@ -318,6 +331,17 @@
   const go=document.createElement('button');go.type='button';go.className='secondary';go.textContent='打开资料与知识中心';go.onclick=()=>openPage('files');notice.append(go);oldKnowledge.prepend(notice);
   window.addEventListener('message',(event)=>{if(event.origin===location.origin&&event.source===frame.contentWindow&&event.data?.type==='anshe-session-check')refreshAccount();});
   window.addEventListener('message',(event)=>{
+    if (event.origin===location.origin && event.source===frame.contentWindow &&
+        event.data?.type==='anshe-password-updated' && me) {
+      // Discard the previous user's workspace before showing another login.
+      try {
+        sessionStorage.setItem('anshe-password-updated', JSON.stringify({
+          realm:me.realm, username:event.data.username
+        }));
+      } catch { /* No storage available for the one-time notice. */ }
+      location.reload();
+      return;
+    }
     if (event.origin===location.origin && event.source===frame.contentWindow &&
         event.data?.type==='anshe-subscription-required' && me?.role==='customer') {
       showSubscription(event.data.download ? '下载知识库原件需要开通订阅' : '知识问答需要开通订阅');

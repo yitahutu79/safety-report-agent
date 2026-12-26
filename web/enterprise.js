@@ -103,7 +103,7 @@ const routes = {
   messages: ["公告与留言", "查看系统公告、提交问题与回复。", "circle-check"],
   settings: [
     "账号设置",
-    "设置登录密码、创建可撤销的 API 凭据和企业席位。",
+    "修改登录密码、验证找回密码的邮箱，管理 API 凭据和企业席位。",
     "sliders-horizontal",
   ],
 };
@@ -387,10 +387,16 @@ function form(title, fields, save, submit = "保存") {
     try {
       await save(new FormData(e.target));
       $("#detail").close();
-      if (state.token || (window.ANSHE_EMBEDDED && state.user)) await render();
-      message("已保存");
+      if (state.token || (window.ANSHE_EMBEDDED && state.user)) {
+        await render();
+        message("已保存");
+      }
     } catch (err) {
-      message(err.message, true);
+      const error = e.target.querySelector("[data-form-error]");
+      if (error) {
+        error.textContent = err.message;
+        error.scrollIntoView({block: "nearest"});
+      } else message(err.message, true);
     } finally {
       b.disabled = false;
     }
@@ -890,6 +896,8 @@ const views = {
       login:"账号登录", platform_login:"工作台登录", login_denied:"登录失败", logout:"退出登录", owner_setup:"首次设置",
       login_rate_limit:"登录限流", rate_limit:"请求限流", original_rate_limit:"原件访问限流", account_update:"修改账号",
       employee_archive:"离职归档", employee_offboard:"离职回收", password_reset:"设置密码", user_create:"创建账号",
+      recovery_bind_send:"发送邮箱绑定验证码", recovery_bind:"验证并绑定邮箱",
+      recovery_reset_send:"发送找回密码验证码", recovery_reset:"通过邮箱重设密码", recovery_unavailable:"邮箱验证服务不可用",
       role_change:"调整角色", grant:"文件授权", batch_grant:"批量授权", view_grants:"查看授权", customer_register:"客户注册",
       customer_register_denied:"注册被拒绝",api_key_create:"创建密钥", api_key_revoke:"撤销密钥",
       ingest:"资料入库",approve:"审核通过",preview:"预览", preview_original:"原件预览",preview_video:"视频预览",
@@ -986,23 +994,57 @@ const views = {
     el.innerHTML = `<div class="toolbar">${action("message", "提交留言", "", "primary")}${state.user.role === "superadmin" ? action("notice", "发布公告") : ""}</div><section class="panel"><h2>系统公告</h2>${notices.length ? notices.map((n) => `<article class="notice-item"><h3>${esc(n.title)}</h3><small>${esc(date(n.created))}</small><p>${esc(n.content)}</p></article>`).join("") : empty("暂无公告", "管理员发布的公告会出现在这里。")}</section><section class="panel"><h2>留言与反馈</h2>${messages.length ? messages.map((m) => `<article class="notice-item"><p>${esc(m.content)}</p><small>${esc(date(m.created))}</small>${m.reply ? `<p>管理员回复：${esc(m.reply)}</p>` : ""}${state.user.role === "superadmin" ? action("reply-message", "回复", m.id) : ""}</article>`).join("") : empty("暂无留言", "可提交使用问题，管理员将在此回复。")}</section>`;
   },
   async settings(el) {
-    const keys = await api("/api/api-keys");
-    el.innerHTML = `${state.user.role === "superadmin" ? `<section class="panel"><h2>独立内网模型</h2><p>仅允许本机或固定内网 IP，不继承报告 Demo 的云模型配置。</p><div class="form-actions">${action("local-model", "配置本地或公司模型")}</div></section>` : ""}<section class="panel"><h2>登录与 API</h2><p>API 密钥只在创建时显示一次。请按需授权并设置到期时间。</p>${window.ANSHE_EMBEDDED && state.user.role === "customer" ? `<p>客户 API 根地址 <code>${esc(location.origin)}/commercial/v1</code></p>
+    const account = state.user;
+    const recovery = api("/api/recovery/info").catch(() => null);
+    const keys = await api("/api/api-keys").catch(() => null);
+    if (state.page !== "settings" || account !== state.user) return;
+    el.innerHTML = `<section id="account-security" class="panel">
+        <h2>登录与找回密码</h2>
+        <div class="account-setting"><div><strong>登录密码</strong>
+          <p class="hint">${account.username ? "登录名 · " + esc(account.username) : "首次连接后，请设置登录名和密码。"}</p></div>
+          ${action("self-password", account.username ? "修改密码" : "设置登录名和密码", "", "primary")}</div>
+        <div class="account-setting"><div><strong>验证邮箱</strong>
+          <p class="hint" id="recovery-info" role="status">正在读取绑定状态…</p></div>
+          <span id="email-action"></span></div>
+      </section>${state.user.role === "superadmin" ? `<section class="panel"><h2>独立内网模型</h2><p>仅允许本机或固定内网 IP，不继承报告 Demo 的云模型配置。</p><div class="form-actions">${action("local-model", "配置本地或公司模型")}</div></section>` : ""}<section class="panel"><h2>API 凭据</h2><p>API 密钥只在创建时显示一次。请按需授权并设置到期时间。</p>${window.ANSHE_EMBEDDED && state.user.role === "customer" ? `<p>客户 API 根地址 <code>${esc(location.origin)}/commercial/v1</code></p>
         <details><summary>调用示例与订阅限制</summary>
           <p>使用上面的根地址，追加 <code>/api/me</code> 查看账号，或对 <code>/api/search</code> 提交检索词。仅能查询本账号获授权的公开资料，问答和原件下载需要有效订阅。密钥过期或撤销后，请在这里重新创建。</p>
           <pre>curl "${esc(location.origin)}/commercial/v1/api/me" -H "Authorization: Bearer $ANSHE_API_KEY"</pre>
-        </details>` : ""}<div class="form-actions">${action("self-password", "设置登录名和密码")}${action("new-key", "创建 API 密钥")}</div></section>${table(
+        </details>` : ""}<div class="form-actions">${action("new-key", "创建 API 密钥")}</div></section>${keys === null ? empty("暂时无法读取 API 凭据", "请稍后刷新。") : table(
       ["用途", "范围", "到期时间", "状态", "操作"],
       keys.map(
         (k) =>
           `<tr><td>${esc(k.label)}</td><td>${esc(k.scopes)}</td><td>${esc(date(k.expires))}</td><td>${k.disabled ? "已撤销" : "有效"}</td><td>${k.disabled ? "" : action("revoke-key", "撤销", k.id)}</td></tr>`,
       ),
     )}${state.status.realm === "commercial" ? `<section class="panel"><h2>企业多账号</h2><div class="form-actions">${action("new-org", "创建企业空间")}${action("member", "添加成员")}</div><div id="organizations"></div></section>` : ""}`;
+    const info = $("#recovery-info");
+    recovery.then(result => {
+      if (!info.isConnected || account !== state.user) return;
+      if (!result) {
+        info.textContent = "暂时无法读取绑定状态。你仍可修改密码。";
+        return;
+      }
+      const {configured, email_masked, has_password} = result;
+      $("#account-security [data-action=self-password]").textContent =
+        has_password ? "修改密码" : "设置登录名和密码";
+      const note = email_masked ? "已验证 " + email_masked + "。" : "尚未绑定。";
+      if (!configured) info.textContent = note + "邮件服务尚未启用，请联系管理员配置 SMTP。";
+      else if (!has_password) info.textContent = "请先设置登录名和密码，重新登录后再绑定邮箱。";
+      else {
+        info.textContent = note + "忘记密码时，可通过此邮箱接收验证码。";
+        $("#email-action").innerHTML = action("bind-email", email_masked ? "更换邮箱" : "绑定邮箱", email_masked);
+      }
+    });
     if ($("#organizations")) {
-      state.organizations = await api("/api/organizations");
-      $("#organizations").innerHTML = state.organizations
-        .map((o) => `<p>${esc(o.name)} · ${o.seats} 个成员席位</p>`)
-        .join("");
+      const target = $("#organizations");
+      try {
+        state.organizations = await api("/api/organizations");
+        target.innerHTML = state.organizations
+          .map((o) => `<p>${esc(o.name)} · ${o.seats} 个成员席位</p>`)
+          .join("");
+      } catch {
+        target.textContent = "暂时无法读取企业成员信息。";
+      }
     }
   },
 };
@@ -1129,7 +1171,9 @@ function releasePreview() {
   state.blob = null;
 }
 $("#detail").addEventListener("close", () => {
-  if ($("#detail").open || !previewRequest) return;
+  if ($("#detail").open) return;
+  if ($("#detail-content .account-form")) $("#detail-content").replaceChildren();
+  if (!previewRequest) return;
   releasePreview();
   $("#detail-content").replaceChildren();
 });
@@ -1707,6 +1751,7 @@ const actions = {
   },
   "reset-password": (id) => passwordForm(id),
   "self-password": () => passwordForm(state.user.id),
+  "bind-email": (masked) => bindEmailForm(masked),
   role: (id) => {
     const current = state.users.find(u => u.id === id);
     const roles =
@@ -2022,33 +2067,123 @@ function userFields() {
     )
   );
 }
-function passwordForm(id) {
+async function passwordForm(id) {
+  const account = state.user, page = state.page;
+  const self = id === account.id;
+  const owner = self ? account : state.users?.find(item => item.id === id);
+  const info = self ? await api("/api/recovery/info").catch(() => null) : null;
+  if (state.user !== account || state.page !== page) return;
+  const hasPassword = self && (info?.has_password ?? !!owner?.username);
+  const newPassword = 'required minlength="6" maxlength="256" autocomplete="new-password"';
   form(
-    "设置登录",
-    label("登录名", input("username", "text", "", 'required minlength="2"')) +
-      label(
-        "新密码（至少6位）",
-        input(
-          "password",
-          "password",
-          "",
-          'required minlength="6" autocomplete="new-password"',
-        ),
-      ),
+    hasPassword ? "修改密码" : "设置登录名和密码",
+    label("登录名", input("username", "text", owner?.username || "", 'required minlength="2" maxlength="80" autocomplete="username"'), true) +
+    (info?.email_masked ? '<p class="hint full">修改登录名会解除邮箱绑定。若只需更换密码，请保留原登录名。</p>' : "") +
+    (hasPassword ? label("当前密码", input("current_password", "password", "", 'required autocomplete="current-password"'), true) : "") +
+    label("新密码（至少 6 位）", input("password", "password", "", newPassword), true) +
+    label("确认新密码", input("confirm", "password", "", newPassword), true) +
+    (self ? '<p class="hint full">保存后需要重新登录。请先保存正在编辑的内容。</p>' : "") +
+    '<p class="full verification-error" role="alert" data-form-error></p>',
     async (f) => {
-      await api("/api/password", { user_id: id, ...Object.fromEntries(f) });
-      if (id === state.user.id) {
-        if (window.ANSHE_EMBEDDED) {
-          window.parent.postMessage({type:'anshe-session-check'}, location.origin);
-          state.user = null;
-        }
-        state.token = "";
-        $("#app").hidden = true;
-        $("#login-view").hidden = false;
-        $("#login-error").textContent = "登录信息已更新，请使用新密码登录。";
+      if (f.get("password") !== f.get("confirm")) throw Error("两次输入的密码不一致，请重新确认。");
+      const username = f.get("username").trim();
+      const payload = {user_id: id, username, password: f.get("password")};
+      if (hasPassword) payload.current_password = f.get("current_password");
+      await api("/api/password", payload);
+      if (!self) return;
+      state.token = "";
+      state.user = null;
+      state.selected.clear();
+      clearTimeout(state.poll);
+      $("#content").replaceChildren();
+      $("#app").hidden = true;
+      $("#login-view").hidden = false;
+      if (window.ANSHE_EMBEDDED) {
+        window.parent.postMessage({type:"anshe-password-updated", username}, location.origin);
+      } else {
+        const login = $("#login-form");
+        window.showPasswordUpdated(login, login.elements.username, username);
+        login.elements.password.focus();
       }
     },
   );
+  $("#detail-form").classList.add("account-form");
+  $("#detail-form [name=" + (hasPassword ? "current_password" : "username") + "]").focus();
+}
+
+function bindEmailForm(masked) {
+  modal(masked ? "更换验证邮箱" : "绑定验证邮箱", `
+    <form id="bind-email-form" class="account-form">
+      <p>${masked ? "当前邮箱为 " + esc(masked) + "。验证新邮箱后，原邮箱将失效。" : "验证后可在登录页使用邮箱找回密码。"}</p>
+      ${label(masked ? "新邮箱" : "邮箱地址", input("email", "email", "", 'required autocomplete="email" maxlength="254"'))}
+      ${label("当前登录密码", input("current_password", "password", "", 'autocomplete="current-password" required'))}
+      <label for="bind-email-code">邮箱验证码</label>
+      <div class="verification-row">
+        <input name="code" id="bind-email-code" maxlength="8" pattern="[0-9]{8}" inputmode="numeric" autocomplete="one-time-code" placeholder="8 位数字" required>
+        <button type="button" id="bind-email-send">获取验证码</button>
+      </div>
+      <p class="hint">验证码 10 分钟内有效，仅可使用一次。</p>
+      <p id="bind-email-message" role="status"></p>
+      <div class="form-actions"><button id="bind-email-submit" class="primary">验证并保存</button>${action("close", "取消")}</div>
+    </form>`);
+  const form = $("#bind-email-form");
+  const fields = form.elements;
+  const feedback = $("#bind-email-message");
+  const submit = $("#bind-email-submit");
+  const send = $("#bind-email-send");
+  const tell = (text, error = false) => {
+    feedback.classList.toggle("verification-error", error);
+    feedback.textContent = text;
+  };
+  fields.email.focus();
+  fields.email.oninput = () => {
+    fields.code.value = "";
+    fields.current_password.closest("label").hidden = false;
+    fields.current_password.required = true;
+    tell("");
+  };
+  window.setupCodeSender(send, async () => {
+    if (submit.disabled) return false;
+    fields.current_password.closest("label").hidden = false;
+    fields.current_password.required = true;
+    if (!fields.email.reportValidity() || !fields.current_password.reportValidity()) return false;
+    tell("");
+    submit.disabled = fields.email.readOnly = fields.current_password.readOnly = true;
+    try {
+      await api("/api/recovery/bind-request", {
+        email: fields.email.value.trim(), current_password: fields.current_password.value,
+      });
+      fields.current_password.required = false;
+      fields.current_password.closest("label").hidden = true;
+      fields.code.value = "";
+      tell("验证码已发送。请查看新邮箱，必要时检查垃圾邮件。");
+      if (form.isConnected) fields.code.focus();
+      return true;
+    } finally {
+      fields.current_password.value = "";
+      submit.disabled = fields.email.readOnly = fields.current_password.readOnly = false;
+    }
+  }, error => tell(error.message, true));
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    tell("");
+    try {
+      await api("/api/recovery/bind-confirm", {
+        email: fields.email.value.trim(), code: fields.code.value,
+      });
+      if (!form.isConnected || !$("#detail").open) return;
+      $("#detail").close();
+      await render();
+      message(masked ? "已更换验证邮箱。" : "邮箱已验证，可用于找回密码。");
+    } catch (err) {
+      tell(err.message, true);
+      fields.code.focus();
+    } finally {
+      submit.disabled = false;
+    }
+  };
 }
 function feedForm(feed) {
   form(
@@ -2431,6 +2566,7 @@ if (!window.ANSHE_EMBEDDED) {
     const form = $("#login-form");
     if (options.registration_enabled)
       window.setupCustomerRegistration(form, form.elements.username, form.elements.password);
+    window.setupPasswordRecovery(form, form.elements.username, form.elements.password);
   }).catch(() => {});
 }
 if (window.ANSHE_EMBEDDED) {

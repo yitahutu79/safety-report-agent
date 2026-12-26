@@ -9,6 +9,7 @@ from urllib.parse import urlsplit, parse_qs
 from zoneinfo import ZoneInfo
 from .enterprise_store import EnterpriseStore, Forbidden, private_model_url
 from .enterprise_ingest import parse
+from .enterprise_recovery import RecoveryUnavailable
 from .assets import VIDEO, VIDEO_LIMIT
 
 
@@ -284,6 +285,22 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     )
                 if path == "/api/login-options" and not post:
                     return self.reply({"registration_enabled": store.registration_enabled()})
+                if path in {"/api/recovery/request", "/api/recovery/reset"} and post:
+                    if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                        raise Forbidden("禁止跨站操作")
+                    if self.limited((path, self.remote_ip()), 10, 300):
+                        self.close_connection = True
+                        store.audit("anonymous", "rate_limit", path, "denied")
+                        return self.reply({"error": "请求过多，请稍后重试"}, 429,
+                                          headers={"Retry-After": "300"})
+                    v = self.read_body(limit=16000)
+                    if v.get("realm", store.realm) != store.realm or q.get("realm", store.realm) != store.realm:
+                        raise ValueError("请核对账号类型")
+                    if path == "/api/recovery/request":
+                        return self.reply(store.password_reset_start(v["username"], v["email"]))
+                    return self.reply(store.password_reset_finish(
+                        v["username"], v["email"], v["code"], v["password"]
+                    ))
                 if path == "/api/register" and post:
                     if not store.registration_enabled():
                         self.close_connection = True
@@ -340,13 +357,16 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     "/api/orders",
                     "/api/subscription",
                     "/api/checkout", "/api/payment/cancel", "/api/payment/report", "/api/payment/status",
-                    "/api/logout",
+                    "/api/logout", "/api/password", "/api/recovery/info",
+                    "/api/recovery/bind-request", "/api/recovery/bind-confirm",
                 }
                 u = store.auth(token, allow_expired=path in billing_paths)
                 if self.headers.get("X-Anshe-Customer-API") == "1" and (
                     store.realm != "commercial" or u["role"] != "customer" or u.get("_scopes") is None
                 ):
                     raise Forbidden("客户接口只接受订阅账号的 API 密钥")
+                if (path == "/api/password" or path.startswith("/api/recovery/")) and u.get("_scopes") is not None:
+                    raise Forbidden("请使用本人账号登录后操作")
                 if self.limited(("user", u["id"]), 60, 60):
                     store.audit(u["id"], "rate_limit", path, "denied")
                     self.close_connection = True
@@ -434,9 +454,16 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                 if path == "/api/logout" and post:
                     store.logout(u, token)
                     return self.reply({"ok": True})
+                if path == "/api/recovery/info" and not post:
+                    return self.reply(store.recovery_info(u))
+                if path == "/api/recovery/bind-request" and post:
+                    return self.reply(store.bind_email_start(u, v["email"], v["current_password"]))
+                if path == "/api/recovery/bind-confirm" and post:
+                    return self.reply(store.bind_email_confirm(u, v["email"], v["code"]))
                 if path == "/api/password" and post:
                     store.set_password(
-                        u, v.get("user_id", u["id"]), v["username"], v["password"]
+                        u, v.get("user_id", u["id"]), v["username"], v["password"],
+                        current_password=v.get("current_password"),
                     )
                     return self.reply({"ok": True, "login_required": True})
                 if path == "/api/model":
@@ -1023,6 +1050,9 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                 )
                 self.close_connection = True
                 self.reply({"error": str(e)}, 403)
+            except RecoveryUnavailable as e:
+                store.audit(u["id"] if u else "anonymous", "recovery_unavailable", path, "failed")
+                self.reply({"error": str(e)}, 503)
             except (ValueError, KeyError, TypeError) as e:
                 store.audit(u["id"] if u else "anonymous", "invalid_request", path, "failed")
                 self.close_connection = True

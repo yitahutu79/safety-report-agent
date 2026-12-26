@@ -156,10 +156,18 @@ def test_standalone_provincial_title_lookup_is_limited_to_the_first_page():
 
     q = "这份材料首页标题中是什么类型的备案证明？只回答文书类型，不写省份、项目名和编号。"
     doc = {"id": "pdf", "locator": "page[1]", "source": "公开文件.pdf",
-           "text": "2021/10/28\n山东省建设项目备案证明\n项目名称"}
+           "text": "2021/10/28\n山东省建设项目备案证明\n项目名称\n192.0.2.15:8080/document/1   1/1"}
     result = knowledge_qa.answer_question(q, [doc], {}, complete=lambda *a, **k: pytest.fail("unexpected model call"))
     assert result["paragraphs"] == [{"text": "建设项目备案证明", "evidence_ids": ["pdf"]}]
     assert result["sources"][0]["locator"] == "page[1]"
+    assert result["sources"][0]["clauses"] == []
     assert not _document_type_lookup(q + "是否有效", {"pdf": doc})
     assert not _document_type_lookup(q, {"pdf": dict(doc, locator="page[2]")})
     assert not _document_type_lookup(q, {"pdf": dict(doc, text=doc["text"]+"\n山东省项目审查意见书")})
+
+
+def test_ipv4_footers_are_not_clause_references_but_numbered_headings_are():
+    text = ("192.0.2.15\n192.0.2.15/path\n１９２．０．２．１５：８０／page\n"
+            "https://192.0.2.15:8080/page\n3.2.1.4 消防设施\n第3.2.1.5条 其他规定")
+    assert knowledge_qa._clauses(text, 'page[1]') == ['3.2.1.4', '第3.2.1.5条']
+    assert knowledge_qa._clauses('消防设施', '3.2.1.4') == ['3.2.1.4']

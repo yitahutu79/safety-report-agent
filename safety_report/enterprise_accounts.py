@@ -1,6 +1,7 @@
 """Accounts, ephemeral login sessions, revocable API keys and organizations."""
 
 import hashlib, json, math, os, secrets, sqlite3, time
+from .enterprise_recovery import RecoveryMixin, install_recovery
 from .enterprise_security import Forbidden, password_hash, check_password
 
 SCOPES = {"search", "ask", "preview", "download", "documents", "manage"}
@@ -42,9 +43,10 @@ CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,title TEXT NOT NULL,conte
 CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,author_id TEXT NOT NULL,content TEXT NOT NULL,reply TEXT NOT NULL DEFAULT '',created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,state TEXT NOT NULL,progress TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL);
 """)
+        install_recovery(c)
 
 
-class AccountsMixin:
+class AccountsMixin(RecoveryMixin):
     def registration_enabled(self):
         if self.realm != "commercial" or os.environ.get("ANSHE_CUSTOMER_REGISTRATION", "1") != "1":
             return False
@@ -79,8 +81,12 @@ class AccountsMixin:
         self.audit(uid, "customer_register", uid, ip=ip, device=device)
         return {"ok": True, "activation_required": True}
 
-    def set_password(self, actor, uid, username, password):
-        if actor["id"] != uid:
+    def set_password(self, actor, uid, username, password, current_password=None):
+        if actor["id"] == uid:
+            old = self._self_password(actor)
+            if old and not check_password(current_password, old):
+                raise Forbidden("请输入正确的当前密码")
+        else:
             if actor["role"] == "department_admin":
                 with self.connect() as c:
                     target = c.execute(
@@ -96,11 +102,18 @@ class AccountsMixin:
                 self.admin(actor)
         if not isinstance(username, str) or not 2 <= len(username.strip()) <= 80:
             raise ValueError("登录名需2—80字")
+        if password == username.strip():
+            raise ValueError("密码不能与登录名相同")
         digest = password_hash(password)
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            if not c.execute("SELECT 1 FROM users WHERE id=? AND offboarded_at=0", (uid,)).fetchone():
+            account = c.execute(
+                "SELECT password FROM users WHERE id=? AND offboarded_at=0", (uid,)
+            ).fetchone()
+            if not account:
                 raise ValueError("账号不存在")
+            if actor["id"] == uid and account["password"] != old:
+                raise Forbidden("账号已变更，请重新登录")
             c.execute(
                 "UPDATE users SET username=?,password=?,token_hash=? WHERE id=?",
                 (
@@ -112,6 +125,10 @@ class AccountsMixin:
             )
             c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
         self.audit(actor["id"], "password_reset", uid)
+
+    def _self_password(self, actor):
+        with self.connect() as c:
+            return self._self_account(c, actor)["password"]
 
     def login(self, username, password):
         with self.connect() as c:
@@ -125,6 +142,13 @@ class AccountsMixin:
         token = "session_" + secrets.token_urlsafe(32)
         expiry = time.time() + 8 * 3600
         with self.connect() as c:
+            # A concurrent reset must not allow a new session using the old digest.
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute(
+                "SELECT 1 FROM users WHERE id=? AND username=? AND password=? AND disabled=0",
+                (u["id"], username, u["password"]),
+            ).fetchone():
+                raise Forbidden("账号已变更，请重新登录")
             c.execute("DELETE FROM sessions WHERE expires<?", (time.time(),))
             c.execute(
                 "INSERT INTO sessions VALUES(?,?,?)",

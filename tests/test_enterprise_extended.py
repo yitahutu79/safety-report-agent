@@ -76,7 +76,7 @@ def test_password_login_reset_logout_and_disabled(store):
     with pytest.raises(Forbidden):
         s.auth(result["token"])
     result = s.login("manager", "SecurePassword_123")
-    s.set_password(a, a["id"], "manager", "AnotherPassword_123")
+    s.set_password(a, a["id"], "manager", "AnotherPassword_123", current_password="SecurePassword_123")
     with pytest.raises(Forbidden):
         s.auth(result["token"])
 

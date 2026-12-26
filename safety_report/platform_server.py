@@ -371,7 +371,7 @@ class Platform:
             env = {**os.environ, 'SAFETY_PLATFORM_BRIDGE': self.base_url, 'SAFETY_PLATFORM_WORKER': secret}
             env['SAFETY_PLATFORM_PRIVATE_MODEL'] = '1' if self.runtime_mode != 'local' else '0'
             for name in list(env):
-                if name.startswith(('ALIPAY_', 'WX_', 'MANUAL_WECHAT_', 'MANUAL_ALIPAY_')):
+                if name.startswith(('ALIPAY_', 'WX_', 'MANUAL_WECHAT_', 'MANUAL_ALIPAY_', 'ANSHE_SMTP_')):
                     env.pop(name)
             for name in ('APP_PASSWORD', 'APP_HOST', 'APP_PORT', 'DATA_DIR'):
                 env.pop(name, None)
@@ -588,6 +588,15 @@ def make_handler(platform):
                     return self.proxy(platform.library('commercial'), target + ('?' + query if query else ''),
                                       body, {'Authorization': auth[0], 'X-Forwarded-For': self.remote_ip(),
                                              'X-Anshe-Customer-API': '1'})
+                if path in ('/api/recovery/request', '/api/recovery/reset') and self.command == 'POST':
+                    values = self.input_json(16_000)
+                    realm = values.get('realm')
+                    selected = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get('realm')
+                    if (not isinstance(realm, str) or realm not in platform.stores
+                            or (selected is not None and selected != [realm])):
+                        raise ValueError('请核对账号类型')
+                    return self.proxy(platform.library(realm), path, json.dumps(values, ensure_ascii=False).encode(),
+                                      {'X-Forwarded-For': self.remote_ip()})
                 if path == '/api/register' and self.command == 'POST':
                     commercial = platform.stores.get('commercial')
                     if not commercial or not commercial.registration_enabled():
@@ -671,6 +680,8 @@ def make_handler(platform):
                     return self.reply({'ok':True}, headers={'Set-Cookie':f'{COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'})
                 if is_library:
                     target = self.path.removeprefix('/workspace/library')
+                    if urlsplit(target).path in ('/api/recovery/request', '/api/recovery/reset'):
+                        return self.reply({'error': '请从登录页找回密码'}, 404)
                     if urlsplit(target).path == '/api/register':
                         return self.reply({'error': '请从登录页注册订阅账号'}, 404)
                     is_upload = self.command == 'POST' and path in {
