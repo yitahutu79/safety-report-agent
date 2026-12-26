@@ -3,7 +3,7 @@ Public network fetches accept only HTTPS government hosts and pin a validated pu
 IP at TLS connect time; private documents never enter the network request.
 """
 
-import difflib, hashlib, http.client, ipaddress, json, re, secrets, socket, ssl, time
+import hashlib, http.client, ipaddress, json, re, secrets, socket, ssl, time
 import base64
 import os
 import unicodedata
@@ -504,6 +504,7 @@ CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY,name TEXT NOT NULL,url TEXT
 CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,feed_id TEXT NOT NULL,url TEXT NOT NULL,sha256 TEXT NOT NULL,at REAL NOT NULL,body BLOB NOT NULL,document_id TEXT NOT NULL DEFAULT '',changed INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS regulation_identity(issuer TEXT NOT NULL,identity TEXT NOT NULL,document_id TEXT NOT NULL,version_rank TEXT NOT NULL DEFAULT '',PRIMARY KEY(issuer,identity));
 CREATE INDEX IF NOT EXISTS snapshot_url ON snapshots(url,at);
+CREATE INDEX IF NOT EXISTS catalog_repeal_events ON audit(id DESC, target) WHERE action='official_repeal';
 """)
         # Opt in per deployment. Admin edits, disabled feeds and existing subscriptions survive restarts.
         if os.getenv("ANSHE_OFFICIAL_DAILY") == "1":
@@ -584,23 +585,52 @@ class RegulationsMixin:
                        LEFT JOIN document_details x ON x.document_id=s.document_id
                 WHERE s.changed=1 ORDER BY s.at DESC LIMIT 100
             """).fetchall()
-            result = []
             by_document = {}
+
+            def revisions(did):
+                # Restoring a prior edition reuses its snapshot. Keep the first revision
+                # for each evidence link rather than the current document revision.
+                if did not in by_document:
+                    changes = by_document[did] = {}
+                    for r in c.execute("""SELECT revision,body FROM document_metadata
+                                        WHERE document_id=? ORDER BY revision""", (did,)):
+                        aad = f"{self.realm}:metadata:{did}:{r['revision']}"
+                        meta = json.loads(self.open(r["body"], aad))
+                        sid = meta.get("status_snapshot_id") or meta.get("snapshot_id")
+                        if sid:
+                            changes.setdefault(sid, {
+                                "revision": r["revision"], "validity": self.regulation_status(meta)})
+                return by_document[did]
+
+            # One catalogue snapshot can withdraw several editions, including a late
+            # import matched on an unchanged poll. Keep the catalogue itself separate
+            # from the affected documents. Existing installations already log their IDs.
+            result = []
+            affected = c.execute("""
+                SELECT DISTINCT d.id AS document_id,d.name,d.current_revision,x.deleted
+                FROM audit a JOIN documents d ON d.id=a.target
+                LEFT JOIN document_details x ON x.document_id=d.id
+                WHERE a.action='official_repeal' AND d.classification='public_regulation'
+                      AND COALESCE(x.deleted,0)=0
+                ORDER BY a.id DESC LIMIT 100
+            """).fetchall()
+            for doc in affected:
+                for sid, change in revisions(doc["document_id"]).items():
+                    if change["validity"] != "repealed":
+                        continue
+                    catalog = c.execute("""
+                        SELECT s.id,s.url,s.at,f.name AS feed FROM snapshots s
+                        JOIN feeds f ON f.id=s.feed_id WHERE s.id=? AND s.document_id=''
+                    """, (sid,)).fetchone()
+                    if catalog:
+                        result.append({**catalog, **doc, **change})
+
             for row in records:
                 item = dict(row)
-                # Link a change to its own revision, not to the latest document revision.
-                did = row["document_id"]
-                if did and not row["deleted"] and did not in by_document:
-                    by_document[did] = {}
-                    for r in c.execute("""SELECT revision,body FROM document_metadata
-                                        WHERE document_id=? ORDER BY revision""", (row["document_id"],)):
-                        aad = f"{self.realm}:metadata:{row['document_id']}:{r['revision']}"
-                        meta = json.loads(self.open(r["body"], aad))
-                        if meta.get("snapshot_id"):
-                            by_document[did].setdefault(meta["snapshot_id"], {
-                                "revision": r["revision"], "validity": self.regulation_status(meta)})
-                item.update(by_document.get(did, {}).get(row["id"], {}))
+                if row["document_id"] and not row["deleted"]:
+                    item.update(revisions(row["document_id"]).get(row["id"], {}))
                 result.append(item)
+            result = sorted(result, key=lambda r: r["at"], reverse=True)[:100]
         self.audit(u["id"], "view_regulation_updates", str(len(result)))
         return result
 

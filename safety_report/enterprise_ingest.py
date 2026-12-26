@@ -1,6 +1,7 @@
 """Local format adapters. Unsupported formats fail explicitly, never invent content."""
 
 from pathlib import Path
+import posixpath
 import zipfile, tempfile
 from defusedxml import ElementTree as ET
 import re
@@ -53,6 +54,24 @@ def section_chunks(document, pdf):
     return chunks
 
 
+def _worksheet_info(archive):
+    """Sheet XML file numbers need not follow the tab order in Excel."""
+    if not {"xl/workbook.xml", "xl/_rels/workbook.xml.rels"}.issubset(archive.namelist()):
+        return {}
+    relationships = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+    paths = {
+        rel.get("Id"): posixpath.normpath(posixpath.join("xl", rel.get("Target", ""))).lstrip("/")
+        for rel in relationships if rel.get("TargetMode") != "External"
+    }
+    workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+    info = {}
+    for index, sheet in enumerate(workbook.findall("{*}sheets/{*}sheet"), 1):
+        link = next((v for k, v in sheet.items() if k.endswith("}id")), None)
+        if link in paths:
+            info[paths[link]] = {"sheet_index": index, "sheet_name": sheet.get("name", "")}
+    return info
+
+
 def parse(path, checkpoint=None):
     path = Path(path)
     ext = path.suffix.lower()
@@ -88,6 +107,7 @@ def parse(path, checkpoint=None):
                     chunks.append({"text": text, "locator": name})
             else:
                 ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+                sheets = _worksheet_info(z)
                 strings = []
                 if "xl/sharedStrings.xml" in z.namelist():
                     strings = [
@@ -111,6 +131,7 @@ def parse(path, checkpoint=None):
                             cells.append(c.get("r", "") + "=" + str(text or ""))
                         chunks.append(
                             {
+                                **sheets.get(name, {}),
                                 "text": " | ".join(cells),
                                 "locator": name + ":row[" + row.get("r", "") + "]",
                             }

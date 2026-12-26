@@ -235,38 +235,38 @@ class Jobs:
                         chunks = parse(source, lambda: self.checkpoint(jid))
                     if staged:
                         self.checkpoint(jid)
-                        raw = source.read_bytes()
-                self.checkpoint(jid, "解析完成，正在加密保存")
-                if not chunks and s.realm == "commercial":
-                    raise ValueError("未提取出公开法规正文")
-                metadata = {**(payload.get("metadata") or {}),
-                            "parse_status": "searchable" if chunks else "original_only"}
-                if stats:
-                    metadata["video"] = stats
-                with s.lock:
-                    self.checkpoint(jid)
-                    with s.connect() as c:
-                        active = c.execute(
-                            "SELECT disabled,role,department FROM users WHERE id=?", (uid,)
-                        ).fetchone()
-                    if (not active or active[0] or active["role"] != u["role"]
-                            or active["department"] != u["department"]):
-                        raise Forbidden("账号已停用或权限已变更")
-                    result = s.ingest(
-                        u,
-                        payload["name"],
-                        raw,
-                        chunks,
-                        payload.get("department", ""),
-                        payload.get("classification", "internal"),
-                        payload.get("id"),
-                        metadata,
-                    )
-                    result["text_blocks"] = len(chunks)
+                        raw = source
+                    self.checkpoint(jid, "解析完成，正在加密保存")
+                    if not chunks and s.realm == "commercial":
+                        raise ValueError("未提取出公开法规正文")
+                    metadata = {**(payload.get("metadata") or {}),
+                                "parse_status": "searchable" if chunks else "original_only"}
                     if stats:
-                        result.update(video=stats, name=payload["name"])
-                    if not chunks:
-                        result["note"] = "原件已归档可预览，未提取到可检索文字"
+                        metadata["video"] = stats
+                    with s.lock:
+                        self.checkpoint(jid)
+                        with s.connect() as c:
+                            active = c.execute(
+                                "SELECT disabled,role,department FROM users WHERE id=?", (uid,)
+                            ).fetchone()
+                        if (not active or active[0] or active["role"] != u["role"]
+                                or active["department"] != u["department"]):
+                            raise Forbidden("账号已停用或权限已变更")
+                        result = s.ingest(
+                            u,
+                            payload["name"],
+                            raw,
+                            chunks,
+                            payload.get("department", ""),
+                            payload.get("classification", "internal"),
+                            payload.get("id"),
+                            metadata,
+                        )
+                        result["text_blocks"] = len(chunks)
+                        if stats:
+                            result.update(video=stats, name=payload["name"])
+                        if not chunks:
+                            result["note"] = "原件已归档可预览，未提取到可检索文字"
             elif row["kind"] == "feed":
                 self.checkpoint(jid, "正在检查官方公开来源")
                 result = s.poll_feed(

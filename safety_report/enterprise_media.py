@@ -363,6 +363,13 @@ def video_text(source, checkpoint=None, progress=None, stats=None):
             except ValueError:
                 continue  # Burned-in and visible subtitles are sampled via frame OCR.
         if stats["has_audio"]:
+            if os.environ.get("ANSHE_LOW_MEMORY") == "1":
+                # OCR and Whisper run in sequence, so free the detector before loading ASR.
+                import gc
+                from .ocr import _engine, _ENGINE_LOCK
+                with _ENGINE_LOCK:
+                    _engine.cache_clear()
+                gc.collect()
             progress("正在提取音轨并用本机 Whisper 转写语音")
             audio = folder / "audio.wav"
             run(

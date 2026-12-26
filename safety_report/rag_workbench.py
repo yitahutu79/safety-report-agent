@@ -10,6 +10,7 @@ _SHEET_ROW = re.compile(r"xl/worksheets/sheet(\d+)\.xml:row\[(\d+)\]", re.I)
 def spreadsheet_matches(query, chunks):
     """Resolve a single explicit cell within already-authorized worksheet rows."""
     import unicodedata
+    from .knowledge_qa import _number, _ORDINAL
 
     query = unicodedata.normalize("NFKC", query)
     if not re.search(r"单元格|表头|工作表|Excel|\.xlsx?|sheet\s*\d+|字段名", query, re.I):
@@ -19,21 +20,37 @@ def spreadsheet_matches(query, chunks):
         return None
     column, row = cells[0]
     coordinate = column.upper() + row
-    sheet = re.search(r"sheet\s*(\d+)|第\s*(\d+)\s*(?:张|个)?\s*工作表", query, re.I)
-    number = (sheet[1] or sheet[2]) if sheet else None
+    indices = {
+        _number(m) for m in re.finditer(
+            rf"(?<=sheet)\d+|(?<=第){_ORDINAL}(?=(?:张|个)?(?:工作)?表)",
+            re.sub(r"\s+", "", query), re.I,
+        )
+    }
+    # Explicit names only. A short name may be a substring of another tab.
+    names = set(re.findall(r'(?:工作表|表格)\s*[「“"\']([^」”"\']+)[」”"\']', query))
+    names.update(re.findall(r'[「“"\']([^」”"\']+)[」”"\']\s*工作表', query))
     files = re.findall(r"《([^》]+\.xlsx?)》", query, re.I)
     hits = []
     for chunk in chunks:
         address = _SHEET_ROW.fullmatch(chunk.get("locator") or "")
-        if not address or address[2] != row or (number and address[1] != number):
+        if not address or address[2] != row:
+            continue
+        sheet_number = str(chunk.get("sheet_index") or address[1])
+        if indices and sheet_number not in indices:
+            continue
+        if names and unicodedata.normalize("NFKC", chunk.get("sheet_name") or "") not in names:
             continue
         if files and chunk.get("source") not in files:
             continue
         for cell in re.split(r" \| (?=[A-Za-z]{1,3}\d+=)", chunk.get("text", "")):
             key, _, value = cell.partition("=")
             if key.strip().upper() == coordinate and value.strip():
-                hits.append({**chunk, "text": cell})
+                hits.append({**chunk, "text": cell, "cell_address": coordinate,
+                             "sheet_index": int(sheet_number)})
                 break
+    hits.sort(key=lambda item: (item.get("source") or "", item["sheet_index"]))
+    for hit in hits:
+        hit["cell_hit_count"] = len(hits)
     return hits
 
 

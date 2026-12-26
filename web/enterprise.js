@@ -951,6 +951,7 @@ const views = {
     for (const o of orders) o.deadline = Date.now() + (o.expires-o.server_time)*1000;
     const admin = state.user.role === "superadmin";
     const member = Boolean(state.user.parent_id);
+    const activeSubscription = Boolean(sub && !state.status.free_tier);
     const name = plans.find((p) => p.id === sub?.plan_id)?.name || sub?.plan_id;
     const price = (cents) => cents > 0 ? `¥${(cents / 100).toFixed(2)}` : "未定价";
     const summary = state.status.free_tier
@@ -963,8 +964,9 @@ const views = {
       ["套餐", "月付 / 年付", "权限额度", "操作"],
       plans.map((p) => {
         const buying = admin ? action("edit-plan", "编辑", p.id) : member ? "" :
-          (p.price_cents > 0 ? action("buy-month", sub ? "按月续订" : "按月购买", p.id) : "") +
-          (p.annual_price_cents > 0 ? action("buy-year", sub ? "按年续订" : "按年购买", p.id) : "");
+          activeSubscription && p.id !== sub.plan_id ? "<small>当前套餐到期后可切换</small>" :
+          (p.price_cents > 0 ? action("buy-month", activeSubscription ? "按月续订" : "按月购买", p.id) : "") +
+          (p.annual_price_cents > 0 ? action("buy-year", activeSubscription ? "按年续订" : "按年购买", p.id) : "");
         return `<tr><td>${esc(p.name)}${admin ? `<small>${p.active ? "已上架" : "已下架"}</small>` : ""}</td><td>${price(p.price_cents)} / ${price(p.annual_price_cents)}</td><td>每日问答 ${esc(p.entitlements.daily_questions ?? 0)} 次 / 下载 ${esc(p.entitlements.daily_downloads ?? 0)} 次<small>席位 ${esc(p.entitlements.seats ?? 1)}</small></td><td><div class="actions">${buying}</div></td></tr>`;
       }),
     )}<section class="panel"><h2>订单记录</h2>${table(
@@ -1939,7 +1941,8 @@ const actions = {
         ),
       ) +
         label("成员名称", input("name", "text", "", "required")) +
-        label("到期时间", input("expires", "datetime-local", "", "required")),
+        label("成员授权截止时间", input("expires", "datetime-local", "", "required")) +
+        '<p class="full hint">成员使用期间主账号订阅须有效。提前续费可延续订阅，到达这里设置的截止时间后，成员授权仍会结束。</p>',
       async (f) => {
         const r = await api("/api/members", {
           oid: f.get("oid"),

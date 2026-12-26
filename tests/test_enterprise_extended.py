@@ -292,6 +292,116 @@ def test_enterprise_child_seat_and_parent_revoke(tmp_path):
         s.auth(child["token"])
 
 
+@pytest.fixture
+def subscription_clock(tmp_path, monkeypatch):
+    start = time.time()
+    clock = [start]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    s, admin, customer = commercial(tmp_path)
+    provider, key = gateway(tmp_path)
+    s.save_plan(admin, dict(
+        id="enterprise", name="企业", price_cents=20000,
+        entitlements=dict(seats=2, daily_questions=50, daily_downloads=20),
+    ))
+
+    def pay(order):
+        return s.paid_notification(provider, signed(key, order, trade_no="local-" + order["id"]))
+
+    def day(n):
+        return start + n * 86400
+
+    return s, admin, customer["token"], pay, day, clock
+
+
+def test_member_deadline_is_capped_dynamically_and_expired_seats_are_reusable(subscription_clock):
+    s, admin, token, pay, day, clock = subscription_clock
+    pay(s.order(s.auth(token), "enterprise", "monthly"))
+    owner = s.auth(token)
+    oid = s.organization(owner, "测试", 2)["id"]
+    long = s.add_org_member(owner, oid, "长期", day(90))
+    short = s.add_org_member(owner, oid, "短期", day(10))
+    assert s.auth(long["token"])["expires"] == day(30)
+    clock[0] = day(5)
+    renew = s.order(owner, "enterprise", "monthly")
+    assert pay(renew)["paid"] and pay(renew)["duplicate"]
+    assert s.auth(long["token"])["expires"] == day(60)
+    assert s.auth(short["token"])["expires"] == day(10)
+    clock[0] = day(31)
+    assert s.entitlement(s.auth(long["token"]), operation="ask")
+    with pytest.raises(Forbidden):
+        s.auth(short["token"])
+    replacement = s.add_org_member(s.auth(token), oid, "新成员", day(50))
+    with pytest.raises(ValueError, match="席位已满"):
+        s.set_account(admin, short["id"], expires=day(40))
+    s.set_account(admin, replacement["id"], disabled=True)
+    s.set_account(admin, short["id"], expires=day(40))
+    with pytest.raises(ValueError, match="席位已满"):
+        s.set_account(admin, replacement["id"], disabled=False)
+    # Renewal does not change the explicit cap, including historical stored dates.
+    pay(s.order(s.auth(token), "enterprise", "yearly"))
+    assert s.auth(long["token"])["expires"] == day(90)
+    clock[0] = day(90)
+    with pytest.raises(Forbidden):
+        s.auth(long["token"])
+
+
+def test_member_expiry_at_old_subscription_end_is_not_extended(subscription_clock):
+    s, admin, token, pay, day, clock = subscription_clock
+    pay(s.order(s.auth(token), "enterprise", "monthly"))
+    owner = s.auth(token)
+    oid = s.organization(owner, "测试", 2)["id"]
+    legacy = s.add_org_member(owner, oid, "原成员", day(30))
+    member = s.add_org_member(admin, oid, "管理员添加", day(60))
+    assert s.auth(member["token"])["parent_id"] == owner["id"]
+    clock[0] = day(30)
+    with pytest.raises(Forbidden):
+        s.auth(member["token"])
+    pay(s.order(s.auth(token), "enterprise", "monthly"))
+    with pytest.raises(Forbidden):
+        s.auth(legacy["token"])
+    assert s.auth(member["token"])["expires"] == day(60)
+
+
+def test_plan_switch_blocked_during_subscription_and_rechecked_at_payment(subscription_clock):
+    s, _, token, pay, day, clock = subscription_clock
+    owner = s.auth(token)
+    stale = s.order(owner, "basic", "monthly")
+    initial = s.order(owner, "enterprise", "monthly")
+    assert pay(initial)["paid"]
+    owner = s.auth(token)
+    with pytest.raises(ValueError, match="续订原套餐"):
+        s.order(owner, "basic", "yearly")
+    with pytest.raises(ValueError, match="续订原套餐"):
+        s.bind_checkout(owner, stale["id"], "manual_wechat")
+    assert s.get_order(owner, stale["id"])["channel"] == ""
+    with pytest.raises(ValueError, match="续订原套餐"):
+        pay(stale)
+    assert s.get_order(owner, stale["id"])["status"] == "pending"
+    assert s.subscription(owner)["expires"] == day(30)
+    clock[0] = day(31)
+    assert pay(s.order(s.auth(token), "basic", "monthly"))["paid"]
+    assert pay(initial)["duplicate"]
+    assert s.subscription(owner)["plan_id"] == "basic"
+    assert s.subscription(owner)["expires"] == day(61)
+
+
+def test_smaller_plan_requires_enough_seats_for_existing_members(subscription_clock):
+    s, admin, token, pay, day, clock = subscription_clock
+    pay(s.order(s.auth(token), "enterprise", "monthly"))
+    owner = s.auth(token)
+    oid = s.organization(owner, "测试", 2)["id"]
+    first = s.add_org_member(owner, oid, "成员甲", day(60))
+    second = s.add_org_member(owner, oid, "成员乙", day(60))
+    clock[0] = day(30)
+    with pytest.raises(ValueError, match="席位"):
+        s.order(s.auth(token), "basic", "monthly")
+    s.set_account(admin, second["id"], disabled=True)
+    assert pay(s.order(s.auth(token), "basic", "monthly"))["paid"]
+    assert s.auth(first["token"])["plan"] == "basic"
+    with pytest.raises(ValueError, match="席位已满"):
+        s.set_account(admin, second["id"], disabled=False)
+
+
 def test_conservative_status_and_mandatory_extract():
     a = interpretation(
         "本规定替代已废止的旧文件。\n企业应当建立通风制度。\n禁止擅自进入有限空间。"

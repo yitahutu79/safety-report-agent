@@ -46,6 +46,7 @@ CREATE TABLE subscriptions(user_id TEXT PRIMARY KEY,plan_id TEXT NOT NULL,expire
 
 CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL,department TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,disabled INTEGER DEFAULT 0,expires REAL NOT NULL,plan TEXT DEFAULT '', offboarded_at REAL NOT NULL DEFAULT 0, archived_at REAL NOT NULL DEFAULT 0, username TEXT, password BLOB, org_id TEXT NOT NULL DEFAULT '', parent_id TEXT NOT NULL DEFAULT '');
 
+CREATE INDEX catalog_repeal_events ON audit(id DESC, target) WHERE action='official_repeal';
 CREATE INDEX snapshot_url ON snapshots(url,at);
 
 CREATE UNIQUE INDEX users_username ON users(username) WHERE username IS NOT NULL;

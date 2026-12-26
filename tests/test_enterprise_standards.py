@@ -237,3 +237,59 @@ def test_provincial_timeout_fallback_retains_real_provenance(tmp_path, monkeypat
     text = text.replace('３４１', '３４２')
     with pytest.raises(ValueError, match='令号'):
         reg.extract_document(fetch(reg.SHANDONG_PDF))
+
+
+def test_catalog_updates_link_each_repealed_edition_to_status_snapshot(tmp_path):
+    """A catalogue can change several documents without supplying any new body."""
+    key = b'a' * 32
+    store = EnterpriseStore(tmp_path, 'internal', key)
+    token = store.bootstrap()['token']
+    admin = store.auth(token)
+    url = 'https://std.samr.gov.cn/gb/'
+    fid = store.save_feed(admin, '国标', url)['id']
+    raw = ('<ul id="ul_1_2"><li>最近废止</li></ul><div class="1_2_div">'
+           '<a href="gb/search/gbDetailed?id=1">GB/T 1234-2020 示例一</a>'
+           '<a href="gb/search/gbDetailed?id=2">GB/T 1235-2020 示例二</a></div>').encode()
+    clock = 1
+
+    def poll():
+        return store.poll_feed(admin, fid, lambda u: dict(
+            url=u, raw=raw, content_type="text/html", at=clock,
+            sha256=hashlib.sha256(raw).hexdigest()))
+
+    def add(code):
+        return store.ingest(admin, code.replace('/', '_') + '.txt', b'test',
+                            [{'text': '标准正文', 'locator': 'paragraph[1]'}],
+                            classification='public_regulation',
+                            metadata={'version': code, 'validity_status': 'current'})['id']
+
+    old = [add('GB/T 1234—2020'), add('GB/T 1235—2020')]
+    newer = add('GB/T 1234—2026')
+    assert set(poll()['updated']) == set(old)
+    initial = store.snapshots(admin, fid)[0]['id']
+    store.rollback(admin, old[0], 1)
+    # A newly imported matching edition can be affected even when the catalogue is unchanged.
+    late = add('GB/T 1234—2020')
+    clock += 1
+    assert poll()['updated'] == [late]
+    latest = store.snapshots(admin, fid)[0]
+    assert not latest['changed']
+    clock += 1
+    assert not poll()['updated']
+    store = EnterpriseStore(tmp_path, 'internal', key)
+    admin = store.auth(token)
+    logs = store.regulation_updates(admin)
+    assert [r['id'] for r in logs if not r['document_id']] == [initial]
+    links = [r for r in logs if r['document_id']]
+    assert len(links) == 3
+    assert links[0]['document_id'] == late
+    assert {r['document_id']: r['id'] for r in links} == {
+        old[0]: initial, old[1]: initial, late: latest['id']}
+    assert store.document(newer)['current_revision'] == 1
+    for r in links:
+        assert r['revision'] == 2 and r['validity'] == 'repealed'
+        assert r['url'] == url and r['name'] == store.document(r['document_id'])['name']
+        diff = store.compare(admin, r['document_id'], r['revision'] - 1, r['revision'])
+        assert any(m['label'] == '有效状态' and m['after'] == 'repealed' for m in diff['metadata_changes'])
+    store.change_documents(admin, [late], 'delete')
+    assert all(r['document_id'] != late for r in store.regulation_updates(admin))

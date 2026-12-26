@@ -149,3 +149,17 @@ def test_explicit_law_title_lookup_preserves_citation_and_distinguishes_judgment
                    ("第一条依据哪一部法律？", {**item, "text": item["text"] + "另见《其他法律》。"})]:
         assert knowledge_qa.answer_question(q, [row], {}, complete=model)["missing"]
     assert len(calls) == 3
+
+
+def test_standalone_provincial_title_lookup_is_limited_to_the_first_page():
+    from safety_report.knowledge_qa import _document_type_lookup
+
+    q = "这份材料首页标题中是什么类型的备案证明？只回答文书类型，不写省份、项目名和编号。"
+    doc = {"id": "pdf", "locator": "page[1]", "source": "公开文件.pdf",
+           "text": "2021/10/28\n山东省建设项目备案证明\n项目名称"}
+    result = knowledge_qa.answer_question(q, [doc], {}, complete=lambda *a, **k: pytest.fail("unexpected model call"))
+    assert result["paragraphs"] == [{"text": "建设项目备案证明", "evidence_ids": ["pdf"]}]
+    assert result["sources"][0]["locator"] == "page[1]"
+    assert not _document_type_lookup(q + "是否有效", {"pdf": doc})
+    assert not _document_type_lookup(q, {"pdf": dict(doc, locator="page[2]")})
+    assert not _document_type_lookup(q, {"pdf": dict(doc, text=doc["text"]+"\n山东省项目审查意见书")})

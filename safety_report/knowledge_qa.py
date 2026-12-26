@@ -135,6 +135,63 @@ _VIDEO_TIME = re.compile(
 )
 
 
+def _seconds(match):
+    if match["second"] is not None:
+        return int(match["minute"] or 0) * 60 + float(match["second"])
+    return int(match["hour"] or 0) * 3600 + int(match["mm"]) * 60 + float(match["ss"])
+
+
+def _video_lookup(question, evidence):
+    """Exact point lookups never promote a nearby search hit to a quotation."""
+    q = re.sub(r"\s+", "", unicodedata.normalize("NFKC", question))
+    times = list(_VIDEO_TIME.finditer(q))
+    if len(times) != 1:
+        return None
+    request = re.fullmatch(
+        r"(?:请问|请|请告诉我)?(?:这段|该)?(?:视频|录像|录音)?(?:在)?@(?:处|时)?的?"
+        r"(?:(?P<frame>(?:画面|屏幕)(?:中|上|内)?的?(?:字幕|文字|字))"
+        r"|(?P<track>独立字幕轨?|字幕轨)|(?P<voice>语音(?:转写|转录)?|转写|转录)|字幕)"
+        r"(?:的?(?:原文|内容|文字|文本))?(?:是?什么|显示了?什么|说了?什么|写了?什么)?[?。,]?"
+        r"(?:请?(?:仅|只)(?:需)?(?:回答|给出|输出)(?:字幕|文字|转写)?(?:原文|内容|文本)?[。.]?)?",
+        _VIDEO_TIME.sub("@", q),
+    )
+    if not request:
+        return None
+    channels = {"frame-ocr", "subtitle"}
+    if request["frame"]:
+        channels = {"frame-ocr"}
+    elif request["track"]:
+        channels = {"subtitle"}
+    elif request["voice"]:
+        channels = {"asr"}
+    at = _seconds(times[0])
+    matches = []
+    for item in evidence:
+        loc = re.fullmatch(
+            r"video\[(\d+(?:\.\d+)?)s(?:-(\d+(?:\.\d+)?)s)?\]/(frame-ocr|asr|subtitle)(?:\[\d+\])?",
+            item.get("locator") or "",
+        )
+        if not loc or loc[3] not in channels:
+            continue
+        # OCR samples are points. A timed cue ends when the next cue can begin.
+        start = float(loc[1])
+        covers = start <= at < float(loc[2]) if loc[2] else at == start
+        if covers:
+            matches.append(item)
+    if not matches:
+        return [], "该时刻未检索到所问类型的文字，请核对时间或查看原视频。"
+    sources = {(m.get("document_id"), m.get("document_revision"), m.get("sha256"), m.get("source"))
+               for m in matches}
+    texts = {m["text"].strip() for m in matches}
+    if len(sources) != 1 or len(texts) != 1:
+        return [], "该时刻匹配到多个视频或不同文字，请指定视频、画面字幕、独立字幕或语音转写。"
+    value = next(iter(texts))
+    if (not value or len(value) > 100 or len(value.splitlines()) > 1
+            or any(m.get("video_match") in {"近似候选", "同音候选"} for m in matches)):
+        return [], "该时刻的文字无法唯一确认，请查看原视频核对。"
+    return matches, ""
+
+
 def _supported_facts(answer, sources):
     """Time labels must match the cited clip, not merely the retrieval window."""
     from .video_search import time_distance
@@ -150,10 +207,7 @@ def _supported_facts(answer, sources):
             continue
         candidates = clips
         for m in matches:
-            if m["second"] is not None:
-                at = int(m["minute"] or 0) * 60 + float(m["second"])
-            else:
-                at = int(m["hour"] or 0) * 3600 + int(m["mm"]) * 60 + float(m["ss"])
+            at = _seconds(m)
             candidates = [c for c in candidates if time_distance(c, at) == 0]
         # Do not let an unrelated citation supply the words or measurements of a
         # time-bound claim. Only the explicit playback position is exempted.
@@ -206,10 +260,7 @@ def prepare_evidence(question, evidence, splitter=None):
 
     Select relevant excerpts without deleting fields based on personal-information labels.
     """
-    if splitter is None:
-        from langchain_text_splitters import RecursiveCharacterTextSplitter
-        splitter = RecursiveCharacterTextSplitter(chunk_size=160, chunk_overlap=0,
-            separators=["\n\n", "\n", "。", "；", " ", ""], keep_separator=True)
+    split_text = splitter.split_text if splitter is not None and hasattr(splitter, "split_text") else None
     query = tokens(unicodedata.normalize('NFKC', question))
     prepared = []
     for item in evidence[:8]:
@@ -221,7 +272,21 @@ def prepare_evidence(question, evidence, splitter=None):
         if re.search(r"首页标题|文书类型|只回答标题", question) and not re.search(r"分析|是否|判断|适用|风险", question):
             prepared.append({**item, 'text': clean[:900]})
             continue
-        pieces = splitter.split_text(clean)
+        if split_text is None:
+            try:
+                from langchain_text_splitters import RecursiveCharacterTextSplitter
+            except ModuleNotFoundError as exc:
+                if exc.name != "langchain_text_splitters":
+                    raise
+                # The isolated enterprise runtime ships this local splitter.
+                from semantic_text_splitter import TextSplitter
+                split_text = TextSplitter(160).chunks
+            else:
+                split_text = RecursiveCharacterTextSplitter(
+                    chunk_size=160, chunk_overlap=0,
+                    separators=["\n\n", "\n", "。", "；", " ", ""], keep_separator=True,
+                ).split_text
+        pieces = split_text(clean)
         if not pieces:
             continue
         scores = bm25_scores(query, [tokens(unicodedata.normalize('NFKC', p)) for p in pieces])
@@ -254,11 +319,65 @@ def _explicit_law_name(question, known):
     return {"paragraphs": [{"text": "《" + names[0] + "》", "evidence_ids": [item["id"]]}], "missing": []}
 
 
+def _document_type_lookup(question, known):
+    """Only quote an unambiguous first-page heading, never infer legal effect."""
+    if not (re.search(r"首页标题|第一页标题", question)
+            and re.search(r"只回答文书类型|仅回答文书类型", question)
+            and re.search(r"(?:不写|不含|省略|去掉|排除|不要).{0,6}(?:省份|地名|地域)", question)):
+        return None
+    if re.search(r"分析|是否|有效|合规|判断|政策|用途|适用|原因|解释", question):
+        return None
+    if len(known) != 1:
+        return None
+    row = next(iter(known.values()))
+    if row.get("locator") != "page[1]":
+        return None
+    # Ignore dates, running headers and field/value pairs. Only remove an explicit
+    # province prefix, leaving a short stand-alone document title in the source.
+    titles = []
+    for line in row["text"].splitlines()[:6]:
+        match = re.fullmatch(r"[一-龥]{2,3}省([一-龥]{2,24}(?:证明|决定书|通知书|意见书|许可证|登记表))", line.strip())
+        if match:
+            titles.append(match[1])
+    if len(set(titles)) != 1:
+        return None
+    return {"paragraphs": [{"text": titles[0], "evidence_ids": [row["id"]]}], "missing": []}
+
+
+def _cell_lookup(question, known):
+    """Use the exact authorized cell for short lookups, not interpretation."""
+    if not known or not all(item.get("cell_address") for item in known.values()):
+        return None
+    if not re.search(r"表头|字段|名称|什么|内容|单元格|填了|数值", question):
+        return None
+    if re.search(r"是否|解释|分析|原因|为何|为什么|怎么|合规|判断|比较|对比|区别|差异|计算|风险|建议|用途|含义|意义|代表|依据|符合|推断|总结|并|以及|同时", question):
+        return None
+    from .rag_workbench import spreadsheet_matches
+    cells = spreadsheet_matches(question, known.values())
+    if not cells or len(cells) != len(known):
+        return None
+    paragraphs = []
+    for cell in cells:
+        value = cell["text"].partition("=")[2].strip()
+        if not re.fullmatch(r"[\w /%.()（）·²³-]{1,40}", value):
+            return None
+        paragraphs.append({"text": value, "evidence_ids": [cell["id"]]})
+    limited = any(item.get("cell_hit_count", 0) > len(cells) for item in known.values())
+    return {"paragraphs": paragraphs, "missing": [
+        "同一坐标的命中数超过本次返回条数，请指定文件或工作表查看其余结果。"
+    ] if limited else []}
+
+
 def answer_question(question, evidence, config, cancel_event=None, complete=None, splitter=None):
     if not evidence and article_matches(question, []) is not None:
         return {"paragraphs": [], "missing": ["当前授权资料中未定位到所问条款，请核对文件名称、编号和版本。"], "sources": []}
     if not evidence:
         return {'paragraphs': [], 'missing': ['所选知识库没有检索到相关证据，请补充或审核资料后重试。'], 'sources': []}
+    video = _video_lookup(question, evidence)
+    if video is not None:
+        evidence, reason = video
+        if reason:
+            return {"paragraphs": [], "missing": [reason], "sources": []}
     focused = article_matches(question, evidence)
     if focused is not None:
         if not focused:
@@ -299,7 +418,13 @@ def answer_question(question, evidence, config, cancel_event=None, complete=None
             if row["id"] in uncertain:
                 row["video_match"] = known[row["id"]]["video_match"]
         system += "标记为同音或近似候选的视频片段仅用于定位。说明识别差异并提示核对原视频，不能把查询词当作已说出的原话，不能据此确定事实。"
-    response = _explicit_law_name(question, known) if focused else None
+    lookup = _cell_lookup(question, known)
+    response = _explicit_law_name(question, known) if focused else lookup
+    if response is None and video is None:
+        response = _document_type_lookup(question, known)
+    if video is not None:
+        response = {"paragraphs": [{"text": evidence[0]["text"].strip(), "evidence_ids": list(known)}],
+                    "missing": []}
     if response is None:
         response = complete(system, payload, config, max_tokens=2500, cancel_event=cancel_event)
     paragraphs, missing = response.get('paragraphs'), response.get('missing')
@@ -320,7 +445,13 @@ def answer_question(question, evidence, config, cancel_event=None, complete=None
         elif not _supported_facts(paragraph['text'], cited):
             invalid_fact = True
         else:
-            verified.append({"text": paragraph["text"], "evidence_ids": list(dict.fromkeys(ids))})
+            text = paragraph["text"]
+            # Render tab metadata separately after validating each individual value.
+            if response is lookup and len(known) > 1:
+                source = cited[0]
+                tab = source.get("sheet_name") or f"第{source['sheet_index']}个工作表"
+                text = f"{tab}（{source['cell_address']}）为{text}"
+            verified.append({"text": text, "evidence_ids": list(dict.fromkeys(ids))})
             used.extend(ids)
     if any(not isinstance(item, str) or len(item) > 1000 for item in missing):
         raise ValueError('模型返回的资料缺口格式不正确')

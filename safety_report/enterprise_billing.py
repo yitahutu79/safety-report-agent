@@ -227,6 +227,26 @@ class BillingMixin:
         self.audit(u["id"], "plan_save", pid)
         return {"id": pid}
 
+    @staticmethod
+    def _renewal_start(c, uid, plan_id, entitlements, now):
+        """Validate the current subscription and the order snapshot in one transaction."""
+        current = c.execute(
+            "SELECT plan_id,expires FROM subscriptions WHERE user_id=?", (uid,)
+        ).fetchone()
+        if current and current["expires"] > now and current["plan_id"] != plan_id:
+            raise ValueError("当前订阅有效期内只能续订原套餐。请到期后再更换套餐，已付款请联系管理员核账。")
+        seats = json.loads(entitlements).get("seats", 1)
+        members = c.execute(
+            """SELECT COUNT(*) FROM users WHERE parent_id=? AND disabled=0
+               AND (expires=0 OR expires>?)""",
+            (uid, now),
+        ).fetchone()[0]
+        if members > seats:
+            raise ValueError(
+                f"仍有 {members} 名有效成员，所选套餐仅有 {seats} 个席位。请先联系管理员调整成员或选择更多席位。"
+            )
+        return max(now, current["expires"]) if current else now
+
     def order(self, u, plan_id, period):
         if self.realm != "commercial" or u["role"] != "customer":
             raise Forbidden("仅商用客户可购买订阅")
@@ -235,17 +255,18 @@ class BillingMixin:
         if period not in {"monthly", "yearly"}:
             raise ValueError("订阅周期无效")
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
             p = c.execute(
                 "SELECT * FROM plans WHERE id=? AND active=1", (plan_id,)
             ).fetchone()
-        if not p:
-            raise ValueError("套餐不存在")
-        amount = p["price_cents"] if period == "monthly" else p["annual_price_cents"]
-        if amount <= 0:
-            raise ValueError("免费套餐需管理员明确开通，不能伪造支付")
-        oid = secrets.token_hex(16)
-        expiry = time.time() + 1800
-        with self.connect() as c:
+            if not p:
+                raise ValueError("套餐不存在")
+            amount = p["price_cents"] if period == "monthly" else p["annual_price_cents"]
+            if amount <= 0:
+                raise ValueError("免费套餐需管理员明确开通，不能伪造支付")
+            now = time.time()
+            self._renewal_start(c, u["id"], plan_id, p["entitlements"], now)
+            oid = secrets.token_hex(16)
             c.execute(
                 "INSERT INTO orders(id,user_id,plan_id,period,amount_cents,days,entitlements,status,created,expires) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
@@ -257,8 +278,8 @@ class BillingMixin:
                     p["days"] if period == "monthly" else 365,
                     p["entitlements"],
                     "pending",
-                    time.time(),
-                    expiry,
+                    now,
+                    now + 1800,
                 ),
             )
         self.audit(u["id"], "order_create", oid)
@@ -339,6 +360,8 @@ class BillingMixin:
                 (channel, oid, u["id"], time.time(), channel))
             if not result.rowcount:
                 raise ValueError("订单不可支付、已超时或已选择其他渠道，请核对订单")
+            order = c.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+            self._renewal_start(c, u["id"], order["plan_id"], order["entitlements"], time.time())
         return self.get_order(u, oid)
 
     def report_transfer(self, u, oid, note=""):
@@ -400,16 +423,15 @@ class BillingMixin:
                 raise ValueError("订单状态已变化，请刷新")
             if c.execute("SELECT 1 FROM orders WHERE trade_no=?", (trade,)).fetchone():
                 raise ValueError("流水已用于其他订单，请核账")
-            c.execute("UPDATE orders SET channel=?,reviewer=? WHERE id=?", (channel, reviewer, oid))
-            existing = c.execute(
-                "SELECT expires FROM subscriptions WHERE user_id=?", (r["user_id"],)
-            ).fetchone()
-            expires = (
-                max(time.time(), existing[0] if existing else 0) + r["days"] * 86400
+            # A different order may have activated a plan since checkout.
+            now = time.time()
+            start = self._renewal_start(
+                c, r["user_id"], r["plan_id"], r["entitlements"], now
             )
+            expires = start + r["days"] * 86400
             c.execute(
-                "UPDATE orders SET status='paid',trade_no=?,paid_at=? WHERE id=?",
-                (trade, time.time(), oid),
+                "UPDATE orders SET status='paid',trade_no=?,paid_at=?,channel=?,reviewer=? WHERE id=?",
+                (trade, now, channel, reviewer, oid),
             )
             c.execute(
                 "INSERT OR REPLACE INTO subscriptions VALUES(?,?,?,?)",

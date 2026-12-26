@@ -8,6 +8,7 @@ from contextvars import ContextVar
 import base64, contextlib, hashlib, hmac, ipaddress, json, os, secrets, sqlite3, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from .enterprise_security import Forbidden
 from .enterprise_accounts import AccountsMixin, install_schema
@@ -60,6 +61,7 @@ class EnterpriseStore(AccountsMixin, LibraryMixin, BillingMixin, RegulationsMixi
         self.root = Path(root).resolve()
         self.realm = realm
         self.cipher = AESGCM(key)
+        self._blob_algorithm = algorithms.AES(key)
         self.audit_key = hashlib.sha256(key + b":audit-integrity").digest()
         self.lock = threading.RLock()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -131,6 +133,66 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
 
     def open(self, content, aad):
         return self.cipher.decrypt(content[:12], content[12:], aad.encode())
+
+    def _write_original(self, target, raw, aad):
+        """Stream large originals in the same nonce | ciphertext | tag format as seal()."""
+        block_size = 1024 * 1024
+        if not isinstance(raw, Path) and len(raw) <= block_size:
+            target.write_bytes(self.seal(raw, aad))
+            return hashlib.sha256(raw).hexdigest()
+        nonce = secrets.token_bytes(12)
+        writer = Cipher(self._blob_algorithm, modes.GCM(nonce)).encryptor()
+        writer.authenticate_additional_data(aad.encode())
+        digest = hashlib.sha256()
+        with contextlib.ExitStack() as stack:
+            if isinstance(raw, Path):
+                source = stack.enter_context(raw.open("rb"))
+                blocks = iter(lambda: source.read(block_size), b"")
+            else:
+                view = memoryview(raw)
+                blocks = (view[i:i + block_size] for i in range(0, len(view), block_size))
+            stream = stack.enter_context(target.open("xb"))
+            try:
+                stream.write(nonce)
+                for block in blocks:
+                    digest.update(block)
+                    stream.write(writer.update(block))
+                stream.write(writer.finalize())
+                stream.write(writer.tag)
+            except BaseException:
+                stream.close()
+                target.unlink(missing_ok=True)
+                raise
+        return digest.hexdigest()
+
+    def _decrypt_original(self, blob, aad, destination):
+        """Use only a private temporary sink. Do not read it until authentication completes."""
+        with (self.blobs / blob).open("rb") as source:
+            size = source.seek(0, os.SEEK_END)
+            if size < 28:
+                raise ValueError("原件不完整")
+            source.seek(-16, os.SEEK_END)
+            tag = source.read(16)
+            source.seek(0)
+            reader = Cipher(self._blob_algorithm, modes.GCM(source.read(12), tag)).decryptor()
+            reader.authenticate_additional_data(aad.encode())
+            remaining = size - 28
+            while remaining:
+                block = source.read(min(remaining, 1024 * 1024))
+                if not block:
+                    raise ValueError("原件不完整")
+                remaining -= len(block)
+                destination.write(reader.update(block))
+            destination.write(reader.finalize())
+
+    def original_bytes(self, blob, aad):
+        if (self.blobs / blob).stat().st_size <= 4 * 1024 * 1024:
+            return self.open((self.blobs / blob).read_bytes(), aad)
+        import tempfile
+        with tempfile.TemporaryFile() as output:
+            self._decrypt_original(blob, aad, output)
+            output.seek(0)
+            return output.read()
 
     @contextlib.contextmanager
     def request_context(self, ip, device):
@@ -276,17 +338,26 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                     and not self.free_customer(r))
             ):
                 raise Forbidden("账号无效、已禁用或已到期")
+            result = dict(r)
             if r["parent_id"]:
                 parent = c.execute(
-                    "SELECT disabled,expires FROM users WHERE id=?", (r["parent_id"],)
+                    """SELECT u.disabled, u.expires, u.role, u.plan, s.expires AS paid_until
+                       FROM users u LEFT JOIN subscriptions s ON s.user_id=u.id
+                       WHERE u.id=?""", (r["parent_id"],)
                 ).fetchone()
                 if (
                     not parent
                     or parent["disabled"]
                     or (parent["expires"] and parent["expires"] <= time.time())
+                    or (parent["role"] == "customer" and (parent["paid_until"] or 0) <= time.time())
                 ):
                     raise Forbidden("主账号已停用或到期")
-        result = dict(r)
+                if parent["role"] == "customer":
+                    result["expires"] = min(
+                        expiry for expiry in (r["expires"], parent["expires"], parent["paid_until"])
+                        if expiry
+                    )
+                    result["plan"] = parent["plan"]
         result.pop("password", None)
         result.pop("token_hash", None)
         if result["role"] == "department_admin" and not result["department"].strip():
@@ -363,11 +434,21 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
             raise ValueError("不能禁用自己")
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            current = c.execute("SELECT archived_at,offboarded_at FROM users WHERE id=?", (uid,)).fetchone()
+            current = c.execute(
+                "SELECT archived_at,offboarded_at,org_id,disabled,expires FROM users WHERE id=?",
+                (uid,),
+            ).fetchone()
             if not current or current["archived_at"]:
                 raise Forbidden("不能修改已归档或不存在的账号")
             if current["offboarded_at"] and (disabled is not False or expires is not None):
                 raise Forbidden("离职账号只可归档或恢复为空账号")
+            if current["org_id"]:
+                now = time.time()
+                until = current["expires"] if expires is None else float(expires)
+                inactive = current["disabled"] or (current["expires"] and current["expires"] <= now)
+                enabled = not (current["disabled"] if disabled is None else disabled)
+                if inactive and enabled and (not until or until > now):
+                    self._available_member_slot(c, current["org_id"], now, u)
             if disabled is not None:
                 c.execute("UPDATE users SET disabled=?,offboarded_at=0 WHERE id=?", (int(bool(disabled)), uid))
                 if disabled:
@@ -528,7 +609,7 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
             revision = old[0] + 1 if old else 1
             aad = f"{self.realm}:{did}:{revision}"
             blob = secrets.token_hex(24) + ".aesgcm"
-            (self.blobs / blob).write_bytes(self.seal(raw, aad))
+            original_digest = self._write_original(self.blobs / blob, raw, aad)
             os.chmod(self.blobs / blob, 0o600)
             body = self.seal(json.dumps(chunks, ensure_ascii=False).encode(), aad)
             c.execute(
@@ -537,7 +618,7 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                     did,
                     revision,
                     blob,
-                    hashlib.sha256(raw).hexdigest(),
+                    original_digest,
                     body,
                     time.time(),
                 ),
@@ -598,7 +679,7 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
             raise Forbidden("资料不可访问")
         aad = f"{self.realm}:{did}:{number}"
         content = (
-            self.open((self.blobs / r["blob"]).read_bytes(), aad)
+            self.original_bytes(r["blob"], aad)
             if download
             else json.loads(self.open(r["body"], aad))
         )

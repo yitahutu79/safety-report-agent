@@ -1,6 +1,6 @@
 """Accounts, ephemeral login sessions, revocable API keys and organizations."""
 
-import hashlib, json, os, secrets, sqlite3, time
+import hashlib, json, math, os, secrets, sqlite3, time
 from .enterprise_security import Forbidden, password_hash, check_password
 
 SCOPES = {"search", "ask", "preview", "download", "documents", "manage"}
@@ -199,15 +199,15 @@ class AccountsMixin:
             ):
                 raise Forbidden("需要有效企业订阅")
             seats = min(int(seats), json.loads(sub["entitlements"]).get("seats", 1))
-            with self.connect() as c:
-                if c.execute(
-                    "SELECT 1 FROM organizations WHERE owner_id=?", (u["id"],)
-                ).fetchone():
-                    raise ValueError("主账户已有企业空间，请在现有空间管理成员")
         if not 1 <= int(seats) <= 1000:
             raise ValueError("组织席位需1—1000")
         oid = secrets.token_hex(16)
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if u["role"] != "superadmin" and c.execute(
+                "SELECT 1 FROM organizations WHERE owner_id=?", (u["id"],)
+            ).fetchone():
+                raise ValueError("主账户已有企业空间，请在现有空间管理成员")
             c.execute(
                 "INSERT INTO organizations VALUES(?,?,?,?)",
                 (oid, str(name)[:120], u["id"], int(seats)),
@@ -215,29 +215,48 @@ class AccountsMixin:
         self.audit(u["id"], "organization_create", oid)
         return {"id": oid}
 
+    @staticmethod
+    def _available_member_slot(c, oid, now, actor):
+        """Check seats during both creation and reactivation, inside the write lock."""
+        org = c.execute(
+            """SELECT o.owner_id, o.seats, u.role, u.expires, u.disabled, u.plan,
+                      s.expires AS paid_until, s.entitlements
+               FROM organizations o JOIN users u ON u.id=o.owner_id
+               LEFT JOIN subscriptions s ON s.user_id=u.id WHERE o.id=?""",
+            (oid,),
+        ).fetchone()
+        if not org or (org["owner_id"] != actor["id"] and actor["role"] != "superadmin"):
+            raise Forbidden("组织不可访问")
+        limit = org["seats"]
+        if org["role"] == "customer":
+            if (org["disabled"] or (org["expires"] and org["expires"] <= now)
+                    or not org["paid_until"] or org["paid_until"] <= now):
+                raise Forbidden("请先恢复主账号的有效订阅")
+            limit = min(limit, json.loads(org["entitlements"]).get("seats", 1))
+        occupied = c.execute(
+            """SELECT COUNT(*) FROM users WHERE org_id=? AND disabled=0
+               AND (expires=0 OR expires>?)""", (oid, now)
+        ).fetchone()[0]
+        if occupied >= limit:
+            raise ValueError("组织席位已满")
+        return org
+
     def add_org_member(self, u, oid, name, expires):
         if self.realm != "commercial":
             raise ValueError("企业客户子账号仅商用域适用")
+        expiry = float(expires)
+        if not math.isfinite(expiry):
+            raise ValueError("请填写有效的成员到期时间")
         with self.lock, self.connect() as c:
-            org = c.execute("SELECT * FROM organizations WHERE id=?", (oid,)).fetchone()
-            if not org or (org["owner_id"] != u["id"] and u["role"] != "superadmin"):
-                raise Forbidden("组织不可访问")
-            if c.execute(
-                "SELECT COUNT(*) FROM users WHERE org_id=? AND disabled=0", (oid,)
-            ).fetchone()[0] >= min(
-                org["seats"],
-                json.loads(self.subscription(u)["entitlements"]).get("seats", 1)
-                if u["role"] == "customer" and self.subscription(u)
-                else org["seats"],
-            ):
-                raise ValueError("组织席位已满")
-            expiry = (
-                min(float(expires), u["expires"]) if u["expires"] else float(expires)
-            )
-            result = self._create_user(c, name, "customer", "", expiry, u["plan"])
+            c.execute("BEGIN IMMEDIATE")
+            org = self._available_member_slot(c, oid, time.time(), u)
+            # Preserve the explicit member deadline. auth() caps it by the live parent
+            # subscription. Existing stored deadlines stay unchanged across renewals.
+            parent_id = org["owner_id"] if org["role"] == "customer" else ""
+            result = self._create_user(c, name, "customer", "", expiry, org["plan"])
             c.execute(
                 "UPDATE users SET org_id=?,parent_id=? WHERE id=?",
-                (oid, u["id"] if u["role"] == "customer" else "", result["id"]),
+                (oid, parent_id, result["id"]),
             )
         self.audit(u["id"], "organization_member_create", result["id"])
         return result

@@ -749,11 +749,13 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                             ).fetchone()
                         if not r:
                             raise ValueError("版本不存在")
-                        raw = store.open(
-                            (store.blobs / r[0]).read_bytes(),
-                            f"{store.realm}:{did}:{number}",
-                        )
-                        ext = Path(store.revision_filename(doc, raw, metadata)).suffix.lower()
+                        aad = f"{store.realm}:{did}:{number}"
+                        # Video decoders use a path. Keep large originals out of process memory.
+                        ext = Path(filename).suffix.lower()
+                        raw = None
+                        if ext not in VIDEO:
+                            raw = store.original_bytes(r[0], aad)
+                            ext = Path(store.revision_filename(doc, raw, metadata)).suffix.lower()
                         if path in ("/api/video", "/api/frame-text") and ext not in VIDEO:
                             raise ValueError("此文件不是视频")
                         if ext == ".pdf":
@@ -761,7 +763,11 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                         else:
                             with tempfile.TemporaryDirectory(prefix="safety-original-preview-") as temp:
                                 p = Path(temp) / ("original" + ext)
-                                p.write_bytes(raw)
+                                if raw is None:
+                                    with p.open("xb") as output:
+                                        store._decrypt_original(r[0], aad, output)
+                                else:
+                                    p.write_bytes(raw)
                                 if path == "/api/video":
                                     seconds = int(q.get("seconds", 120))
                                     del raw
