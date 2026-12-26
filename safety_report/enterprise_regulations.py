@@ -22,6 +22,7 @@ MEM_STANDARDS = 'https://www.mem.gov.cn/fw/flfgbz/bz/bzwb/'
 MEM_RULES = "https://www.mem.gov.cn/gk/zfxxgkpt/fdzdgknr/gz11/"
 MEM_LAWS = "https://www.mem.gov.cn/fw/flfgbz/fg/xzfg_6144/"
 SHANDONG_RULE = "https://sd.chinamine-safety.gov.cn/articles/ch00695/202112/fdf77681-9868-403f-86f0-a544414adedd.shtml"
+SHANDONG_PDF = "https://www.sd.msa.gov.cn/attach/0/ff6807104df9491e9e466e4de20f6283.pdf"
 EQUIPMENT_STANDARD = MEM_STANDARDS + "202611/t20261130_741204.shtml"
 DEFAULT_DAILY_SOURCES = (
     "https://std.samr.gov.cn/gb/", SHANDONG_RULE, "https://std.samr.gov.cn/hb/",
@@ -354,7 +355,21 @@ def ministry_text_pdf(snapshot):
                                 "blocks": blocks}, pdf=True)
 
 
+def provincial_document(snapshot):
+    # This edition has a text layer, a full-width order number and pagination in the title.
+    if snapshot["url"] != SHANDONG_PDF or not is_pdf(snapshot):
+        raise ValueError("山东备用来源未返回指定的政府令 PDF")
+    text, chunks = ministry_text_pdf(snapshot)
+    compact = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+    if ("第341号" not in compact[:160] or "山东省生产安全事故应急办法" not in compact[:160]
+            or "第三十七条本办法自2021年4月1日起施行" not in compact):
+        raise ValueError("山东省政府令标题、令号或末条与订阅版本不符，待人工核验")
+    return text, chunks
+
+
 def extract_document(snapshot):
+    if snapshot.get("url") == SHANDONG_PDF:
+        return provincial_document(snapshot)
     if is_pdf(snapshot):
         if snapshot.get("intro_url"):
             return ministry_text_pdf(snapshot)
@@ -425,7 +440,7 @@ def publication_dates(analysis, *sources):
                 # without a labelled field. Ignore other regulations quoted in articles.
                 intro = re.split(r"第[一1]条", source[:600], maxsplit=1)[0]
                 matches.extend(re.finditer(
-                    r"(?:公布|发布|颁布)[，,。 \t]*自\s*(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*起(?:施行|实施)", intro))
+                    r"(?:公布|发布|颁布)[，,。 \t]*自\s*(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*起(?:施\s*行|实\s*施)", intro))
             for match in matches:
                 try:
                     values.add(date(*map(int, match.groups())).isoformat())
@@ -706,7 +721,20 @@ class RegulationsMixin:
         try:
             if checkpoint:
                 checkpoint()
-            first = fetcher(feed["url"])
+            try:
+                first = fetcher(feed["url"])
+            except TimeoutError:
+                if feed["url"] != SHANDONG_RULE or feed["kind"] != "document":
+                    raise
+                # A timeout must never downgrade an already collected primary version.
+                with self.connect() as c:
+                    if c.execute("SELECT 1 FROM snapshots WHERE feed_id=? AND url!=? LIMIT 1",
+                                 (feed_id, SHANDONG_PDF)).fetchone():
+                        raise
+                first = fetcher(SHANDONG_PDF)
+                if first["url"] != SHANDONG_PDF or not is_pdf(first):
+                    raise ValueError("备用源未返回省政府令原件")
+                self.audit(u["id"], "feed_fallback", feed_id)
             candidates = [(feed["name"], first)]
             if feed["kind"] == "standard_catalog" or standards_portal(first["url"]):
                 catalog_entries = self.save_standard_catalog_snapshot(feed_id, first)
@@ -778,6 +806,11 @@ class RegulationsMixin:
                 title = source_title(snapshot, title)
                 identity = canonical_title(title)
                 issuer = urlsplit(snapshot["url"]).hostname
+                if feed["url"] == SHANDONG_RULE and snapshot["url"] == SHANDONG_PDF:
+                    # Keep a single history when the HTML source returns. The source URL
+                    # and snapshot below always describe the bytes actually retrieved.
+                    issuer = urlsplit(SHANDONG_RULE).hostname
+                    title = identity = "山东省生产安全事故应急办法"
                 rank = analysis.get("publication_date") or version_rank(snapshot.get("intro") or text)
                 edition = EDITION.match(title)
                 with self.connect() as c:

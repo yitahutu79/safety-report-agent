@@ -899,7 +899,7 @@ const views = {
       audit_export:"导出审计", project_view:"查看项目", project_change:"更新项目", report_export:"导出报告",
       job_submit:"提交任务",job_cancel:"请求取消任务",job_cancelled:"任务已取消",job_completed:"任务完成",job_failed:"任务失败",job_result:"查看任务结果",
       plan_save:"保存套餐",order_create:"创建订单",transfer_submit:"提交付款说明",transfer_reject:"退回核账",payment_confirmed:"确认付款",subscription_required:"需开通订阅",
-      feed_save:"保存法规来源",feed_check:"检查法规更新",official_repeal:"标记废止",snapshot_read:"读取快照",view_regulation_updates:"查看法规更新",
+      feed_save:"保存法规来源",feed_check:"检查法规更新",feed_fallback:"使用备用法规来源",official_repeal:"标记废止",snapshot_read:"读取快照",view_regulation_updates:"查看法规更新",
       encrypted_backup:"加密备份",encrypted_restore:"恢复备份",category_save:"保存分类",message_create:"提交留言",message_reply:"回复留言",
       model_config:"配置模型",notice_publish:"发布公告",organization_create:"创建组织",organization_member_create:"添加组织成员",
       account_enable:"恢复账号",account_disable:"停用账号"

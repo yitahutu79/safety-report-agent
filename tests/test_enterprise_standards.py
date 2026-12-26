@@ -213,3 +213,27 @@ def test_standard_publication_cover_dates_and_rotating_listing():
     batches = [listing_candidates(snapshot, i) for i in range(3)]
     assert all(len(batch) == 5 and batch[0][1] == '标准0' for batch in batches)
     assert len({u for batch in batches for u, _ in batch}) == 12
+
+
+def test_provincial_timeout_fallback_retains_real_provenance(tmp_path, monkeypatch):
+    import safety_report.enterprise_regulations as reg
+    store = EnterpriseStore(tmp_path, 'commercial', b'a' * 32)
+    admin = store.auth(store.bootstrap()['token'])
+    fid = store.save_feed(admin, '山东省生产安全事故应急办法', reg.SHANDONG_RULE)['id']
+    text = "第３４１号 山东省生产安全事故应急办法 公布,自２０２１年４月１日起施\n行。第一条 … 第三十七条 本办法自２０２１年４月１日起施行。"
+    def fetch(url):
+        if url == reg.SHANDONG_RULE:
+            raise TimeoutError()
+        assert url == reg.SHANDONG_PDF
+        raw = b"%PDF-local-test"
+        return dict(url=url, raw=raw, sha256=hashlib.sha256(raw).hexdigest(), content_type='application/pdf', at=1)
+    monkeypatch.setattr(reg, 'ministry_text_pdf', lambda s: (text, [dict(text=text, locator='page[1]')]))
+    doc = store.poll_feed(admin, fid, fetcher=fetch)['new'][0]
+    meta = store.document_metadata(admin, doc)
+    assert meta['source_url'] == reg.SHANDONG_PDF and meta['effective_date'] == '2021-04-01'
+    assert store.document(doc)['status'] == 'draft'
+    assert store.snapshots(admin, fid)[0]['url'] == reg.SHANDONG_PDF
+    assert not store.poll_feed(admin, fid, fetcher=fetch)['new']
+    text = text.replace('３４１', '３４２')
+    with pytest.raises(ValueError, match='令号'):
+        reg.extract_document(fetch(reg.SHANDONG_PDF))
