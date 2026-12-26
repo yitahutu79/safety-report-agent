@@ -325,6 +325,64 @@ def _explicit_law_name(question, known):
     return {"paragraphs": [{"text": "《" + names[0] + "》", "evidence_ids": [item["id"]]}], "missing": []}
 
 
+def _purpose_basis_lookup(question, known):
+    """Read both fields only from a single, unambiguous enacting sentence."""
+    if len(known) != 1:
+        return None
+    q = re.sub(r"\s+", "", question)
+    field = r"(?:制定|立法|法律)?(?:的)?(?:目的|依据)"
+    if not re.fullmatch(
+        rf"(?:请问|请说明|请列出|请简述)?(?:《[^《》]+》)?(?:的)?第{_ORDINAL}条"
+        rf"(?:规定|明确|说明|提到|写明|列明|所列)?的?{field}(?:和|及|与|以及|、){field}"
+        r"(?:分别)?(?:是什么|是什么内容|有哪些|是哪些|为何)?[？?。]?", q
+    ) or not all(term in q.split("》")[-1] for term in ("依据", "目的")):
+        return None
+    item = next(iter(known.values()))
+    if len(item["clauses"]) != 1:
+        return None
+    match = re.fullmatch(
+        re.escape(item["clauses"][0]) + r"\s*为了?([^。；]{2,220}?)[，,]\s*(?:根据|依据)"
+        r"(《[^。；]{2,200}》[^，,。；]{0,30})[，,]\s*制定本(?:规定|法|条例|办法|标准|细则|规章)。?",
+        item["text"].strip()
+    )
+    if not match:
+        return None
+    return {"paragraphs": [{"text": f"制定目的是{match[1].strip()}，依据为{match[2].strip()}。",
+                            "evidence_ids": [item["id"]]}], "missing": []}
+
+
+def _drawing_lookup(question, known):
+    """Return only matching CAD title entities, grouped by title, never infer geometry."""
+    if not known or not all(re.fullmatch(r"CAD/[^/\n]+/entity\[[a-fA-F0-9]+\]", item.get("locator") or "")
+                            for item in known.values()):
+        return None
+    if len({(i.get("document_id"), i.get("document_revision"), i.get("source")) for i in known.values()}) != 1:
+        return None
+    q = re.sub(r"\s+", "", question)
+    request = re.fullmatch(
+        r"(?:请问|请列出|请查找|列出)?(?:这张|该)?(?:图纸|图中|图上|DWG)?(?:文字)?(?:中|上|里)?的?(?:标注的)?"
+        r"(?P<kind>平面图|剖面图|立面图|布置图|详图|结构图)(?:的)?(?:图名|名称|标题)?"
+        r"(?:(?:标注的?|写的?)?(?:为|是)(?P<a>[\w#-]{1,22}?)还是(?P<b>[\w#-]{1,22})|"
+        r"(?:有哪几种|有哪些|是什么|分别是什么)?)"
+        r"(?:[，,]?(?:和|与|及|并|并列出|请列出)?(?:分别)?(?:标注在|所在|对应的?|引用)?"
+        r"(?:什么|哪个|哪些|的)?(?:实体|来源|标注|图纸文字)?位置(?:是什么|有哪些)?)?"
+        r"[？?。]?(?:只回答图名。?)?", q, flags=re.I)
+    if not request:
+        return None
+    kind = request["kind"]
+    options = {s.removesuffix(kind) + kind for s in (request["a"], request["b"]) if s}
+    groups = {}
+    for item in known.values():
+        title = item["text"].strip()
+        if re.fullmatch(r"[\w #（）()·、-]{1,55}" + kind, title) and (not options or title in options):
+            groups.setdefault(title, []).append(item["id"])
+    if not groups:
+        return None
+    return {"paragraphs": [{"text": title, "evidence_ids": ids} for title, ids in groups.items()],
+            "missing": (["本次证据只定位到部分候选图名，其余图名需核对原图。"]
+                        if options - groups.keys() else [])}
+
+
 def _document_type_lookup(question, known):
     """Only quote an unambiguous first-page heading, never infer legal effect."""
     if not (re.search(r"首页标题|第一页标题", question)
@@ -425,7 +483,10 @@ def answer_question(question, evidence, config, cancel_event=None, complete=None
                 row["video_match"] = known[row["id"]]["video_match"]
         system += "标记为同音或近似候选的视频片段仅用于定位。说明识别差异并提示核对原视频，不能把查询词当作已说出的原话，不能据此确定事实。"
     lookup = _cell_lookup(question, known)
-    response = _explicit_law_name(question, known) if focused else lookup
+    drawing = _drawing_lookup(question, known) if not focused and video is None else None
+    response = _explicit_law_name(question, known) if focused else lookup or drawing
+    if focused and response is None:
+        response = _purpose_basis_lookup(question, known)
     if response is None and video is None:
         response = _document_type_lookup(question, known)
     if video is not None:
@@ -452,6 +513,8 @@ def answer_question(question, evidence, config, cancel_event=None, complete=None
             invalid_fact = True
         else:
             text = paragraph["text"]
+            if response is drawing and "位置" in question:
+                text += "（图纸文字定位 " + "、".join(s["locator"] for s in cited) + "）"
             # Render tab metadata separately after validating each individual value.
             if response is lookup and len(known) > 1:
                 source = cited[0]

@@ -55,6 +55,8 @@ def answer_question(question, evidence, config, *, store, user, complete, **kwar
         safe.update(paragraphs=[], sources=[], validity_warnings=[],
                     missing=["回答含受限资料原文，已拦截。请改问具体事实或联系管理员。"])
     store.audit(user["id"], "qa_answer", ",".join(access), "blocked" if blocked else "ok")
+    if not blocked:
+        store.audit(user["id"], "answer_text" if safe["paragraphs"] else "answer_missing")
     return safe
 
 

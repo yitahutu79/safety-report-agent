@@ -548,12 +548,21 @@ const views = {
       ["accounts", "账号"],
       ["requests", "已鉴权请求"],
       ["api_requests", "API 密钥调用"],
-      ["questions", "问答检索"],
+      ["active_today", "今日活跃账号"],
+      ["active_accounts", "累计活跃账号"],
+      ["search_requests", "全文及智能检索请求"],
+      ["ask_requests", "提问请求"],
+      ["compose_requests", "编写请求"],
+      ["questions", "问答与编写检索"],
+      ["answers", "已返回结果"],
+      ["text_answers", "含正文"],
+      ["missing_answers", "仅缺口提示"],
+      ["blocked_answers", "已拦截回答"],
       ["downloads", "原件下载调用"],
       ["denied", "拒绝访问"],
     ]
       .map(([k, v]) => `<div><dt>${v}</dt><dd>${esc(stats[k])}</dd></div>`)
-      .join("")}</dl><p class="hint">仅统计当前库。API 密钥调用包含在已鉴权请求中，历史请求日志未区分凭据类型。问答以实际检索次数计。</p>${billing}<section class="panel"><h2>本地处理能力</h2>${table(
+      .join("")}</dl><p class="hint">仅统计当前库。API 密钥调用包含在已鉴权请求中，历史请求日志未区分凭据类型。活跃账号按已鉴权请求去重，今日按北京时间计算。一次编写可检索多份文件并返回多节结果。已返回结果含历史记录，正文与缺口仅统计新日志。</p>${billing}<section class="panel"><h2>本地处理能力</h2>${table(
       ["适配器", "状态"],
       Object.entries(info.capabilities).map(
         ([k, v]) =>
@@ -572,7 +581,15 @@ const views = {
     state.selected = new Set(
       [...state.selected].filter((id) => docs.some((d) => d.id === id)),
     );
-    el.innerHTML = `<p class="scope-note">${esc(scopeText())}</p><div class="toolbar">${label("文件名称", '<input id="file-filter" type="search" placeholder="搜索文件名">')}${label("分类", select("category-filter", [["", "全部分类"], ...categories.map((c) => [c.id, categoryLabel(c, categories)])]))}${label(
+    const rules=docs.filter(d=>d.classification==="public_regulation");
+    const waiting=rules.filter(d=>d.status==="draft").length;
+    const current=rules.filter(d=>d.status==="approved"&&d.validity_status==="current").length;
+    const review=admin&&waiting?`<div class="batch" role="region" aria-label="待审法规">
+      <span>公开法规 · ${waiting} 份待审 · ${current} 份已启用并标记现行</span>
+      <button type="button" id="review-rules" aria-pressed="false">只看待审法规</button>
+      <small>先在知识加工中核对来源、版本与效力，再勾选审核。预案只使用已启用的现行法规。</small></div>`:"";
+    let reviewing=false;
+    el.innerHTML = `<p class="scope-note">${esc(scopeText())}</p>${review}<div class="toolbar">${label("文件名称", '<input id="file-filter" type="search" placeholder="搜索文件名">')}${label("分类", select("category-filter", [["", "全部分类"], ...categories.map((c) => [c.id, categoryLabel(c, categories)])]))}${label(
       "状态",
       select("status-filter", [
         ["", "全部状态"],
@@ -582,7 +599,7 @@ const views = {
       ]),
     )}${docs.some(d => d.classification === "public_regulation") ? label("法规效力", select("validity-filter", [
       ["", "全部资料"], ...["current","unknown","upcoming","expired","repealed","revised","superseded"].map(k => [k, names[k]])
-    ])) : ""}${admin ? action("upload", "上传资料", "", "primary") + (state.user.role === "superadmin" ? action("category", "新增分类") : "") + action("trash", "回收站") : ""}</div>${admin ? `<div class="batch"><span id="selected-count">已选择 ${state.selected.size} 份</span>${action("approve", "审核启用")}${action("retire", "下架")}${action("batch-category", "移至分类")}${action("grant", "设置权限")}${action("batch-update", "批量更新")}${state.user.role === "superadmin" ? action("export-files", "导出所选原件") : ""}${action("delete", "移入回收站", "", "danger")}</div>` : ""}<div id="documents-table"></div>`;
+    ])) : ""}${admin ? action("upload", "上传资料", "", "primary") + (state.user.role === "superadmin" ? action("category", "新增分类") + action("categories","管理分类") : "") + action("trash", "回收站") : ""}</div>${admin ? `<div class="batch"><span id="selected-count">已选择 ${state.selected.size} 份</span>${action("approve", "审核启用")}${action("retire", "下架")}${action("batch-category", "移至分类")}${action("grant", "设置权限")}${action("batch-update", "批量更新")}${state.user.role === "superadmin" ? action("export-files", "导出所选原件") : ""}${action("delete", "移入回收站", "", "danger")}</div>` : ""}<div id="documents-table"></div>`;
     const draw = () => {
       const query = $("#file-filter").value.toLowerCase(),
         cat = $("[name=category-filter]").value,
@@ -590,6 +607,7 @@ const views = {
         validity = $("[name=validity-filter]")?.value;
       const filtered = docs.filter(
         (d) =>
+          (!reviewing || d.classification==="public_regulation") &&
           d.name.toLowerCase().includes(query) &&
           (!cat || d.category_id === cat) &&
           (!st || d.status === st) &&
@@ -608,6 +626,20 @@ const views = {
             `<tr>${admin ? `<td><input type="checkbox" data-select="${d.id}" aria-label="选择${esc(d.name)}"${state.selected.has(d.id) ? " checked" : ""}></td>` : ""}<td class="filename">${action("preview", d.name, d.id, "preview-name")}${d.parse_status === "original_only" ? "<small>原件已归档，暂无可检索文本</small>" : ""}</td><td>${esc(d.department || "未指定部门")}<small>${esc(categories.find((c) => c.id === d.category_id)?.name || "未分类")}</small></td><td>v${esc(d.current_revision)} ${status(d.status)}${d.validity_status ? status(d.validity_status) : ""}</td><td><div class="actions">${action("preview", "预览", d.id)}${d.permission === "download" && videoName(d.name) ? action("video-detail", "视频解析明细", d.id) : ""}${d.permission === "download" ? action("history", "版本历史", d.id) + action("interpretation", "知识加工", d.id) : ""}${d.permission === "download" || d.download_requires_subscription ? action("download", "下载", d.id) : ""}${admin ? action("update", "上传新版", d.id) : ""}</div></td></tr>`,
         ),
       );
+    };
+    const focus=$("#review-rules");
+    if(focus)focus.onclick=()=>{
+      reviewing=!reviewing;
+      focus.setAttribute("aria-pressed",String(reviewing));
+      focus.textContent=reviewing?"返回全部资料":"只看待审法规";
+      $("#file-filter").value="";
+      $("[name=category-filter]").value="";
+      $("[name=validity-filter]").value="";
+      $("[name=status-filter]").value=reviewing?"draft":"";
+      $("[name=status-filter]").disabled=reviewing;
+      state.selected.clear();
+      $("#selected-count").textContent="已选择 0 份";
+      draw();
     };
     $("#file-filter").oninput = draw;
     $("[name=category-filter]").onchange = draw;
@@ -636,11 +668,13 @@ const views = {
       "任务",
       select("task", [
         ["ask", "回答问题"],
-        ["summary", "资料总结"],
+        ["summary_joint", "多文档综合总结"],
+        ["plan_joint", "多文档应急预案 · 按章编写"],
+        ["summary", "资料总结 · 逐份"],
         ["interpret", "条款解读"],
-        ["plan", "应急预案草稿"],
+        ["plan", "应急预案片段 · 逐份"],
       ]),
-    )}${label("分类范围", select("category_id", [["", "全部有权使用的资料"], ...categories.map((c) => [c.id, categoryLabel(c, categories)])]))}${advanced}${label("问题或编写要求", '<textarea name="query" rows="4" maxlength="1000" placeholder="请输入问题或总结主题。视频可问「视频第 20 秒附近说了什么？」" required></textarea>', true)}<details class="full"><summary>指定多份资料</summary><p class="hint">仅预览资料不参与问答或编写。仅问答资料由系统自动检索，不提供原文。</p><div id="compose-docs"></div></details></div><div class="form-actions"><button class="primary">生成有依据的回答</button><button type="submit" name="search-only">仅检索资料</button></div><p class="hint">仅检索相关证据片段；当前服务不使用外部云模型。缺少事实会明确提示。</p></form><div id="answer"></div>`;
+    )}${label("分类范围", select("category_id", [["", "全部有权使用的资料"], ...categories.map((c) => [c.id, categoryLabel(c, categories)])]))}${advanced}${label("问题或编写要求", '<textarea name="query" rows="4" maxlength="1000" placeholder="请输入问题或总结主题。视频可问「视频第 20 秒附近说了什么？」" required></textarea>', true)}<details class="full" id="compose-picker"><summary>指定多份资料</summary><p class="scope-note" id="compose-note" hidden></p><p class="hint">仅预览资料不参与问答或编写。仅问答资料由系统自动检索，不提供原文。</p><div id="compose-docs"></div></details></div><div class="form-actions"><button class="primary">生成有依据的回答</button><button type="submit" name="search-only">仅检索资料</button></div><p class="hint">仅检索相关证据片段；当前服务不使用外部云模型。缺少事实会明确提示。</p></form><div id="answer"></div>`;
     state.docs = docs;
     const form=$("#question-form");
     const scope=form.elements.classification;
@@ -648,8 +682,22 @@ const views = {
     const model=form.elements.model;
     const note=form.querySelector(".scope-note"), detail=form.lastElementChild;
     const hint=detail.textContent;
+    const joint=()=>scope.value!=="project" && ["summary_joint","plan_joint"].includes(form.elements.task.value);
+    const submitLabel=()=>joint()?"开始综合编写":scope.value==="project"||form.elements.task.value==="ask"?"生成有依据的回答":"开始编写";
+    const picker=$("#compose-picker"), composeNote=$("#compose-note");
+    const updateCount=()=>{
+      const n=picker.querySelectorAll("input:checked").length;
+      picker.querySelector("summary").textContent=n?"指定资料 · 已选 "+n+" 份":"指定多份资料";
+    };
+    picker.onchange=updateCount;
     const sync=()=>{
+      const selected=new Set(new FormData(form).getAll("document-id"));
       const personal=scope.value==="project";
+      const combined=joint(), plan=form.elements.task.value==="plan_joint";
+      form.querySelector("button.primary").textContent=submitLabel();
+      if(combined)picker.open=true;
+      composeNote.hidden=!combined;
+      composeNote.textContent=`请选择 2—20 份已启用且可复用的资料。每份计一次问答检索，${plan?"按九章生成预案，仅采用已确认现行的法规":"按三节总结主题、事实及差异"}。可在任务中心查看已完成部分。`;
       for(const field of [project,model])field.closest("label").hidden=!personal;
       for(const node of [form.elements.task.closest("label"),form.elements.category_id.closest("label"),...form.querySelectorAll("details")])
         node.hidden=personal;
@@ -657,10 +705,15 @@ const views = {
       detail.textContent=personal?"问答仅使用本机或内网模型。仅检索资料不调用问答模型。":hint;
       form.elements.query.maxLength=personal?500:1000;
       $("#answer").replaceChildren();
-      $("#compose-docs").innerHTML=docs.filter(d=>!personal&&(!scope.value||d.classification===scope.value))
-        .map(d=>`<label class="actions"><input type="checkbox" name="document-id" value="${esc(d.id)}">${esc(d.name)}</label>`).join("");
+      const options=docs.filter(d=>!personal&&(!scope.value||d.classification===scope.value));
+      $("#compose-docs").innerHTML=options.map(d=>{
+        const reason=!combined?"":d.status!=="approved"?"尚未启用":d.permission!=="download"&&!d.download_requires_subscription?"无复用权限":
+          plan&&d.classification==="public_regulation"&&d.validity_status!=="current"?"需确认现行有效":"";
+        return `<label class="actions"><input type="checkbox" name="document-id" value="${esc(d.id)}" ${reason?"disabled":selected.has(d.id)?"checked":""}>${esc(d.name)} ${reason?`<small>${reason}</small>`:""}</label>`;
+      }).join("")||'<p class="hint">此范围内暂无可指定资料。</p>';
+      updateCount();
     };
-    scope.onchange=project.onchange=sync;
+    scope.onchange=project.onchange=form.elements.task.onchange=sync;
     sync();
     if(window.ANSHE_EMBEDDED){
       for(const m of (settings.models||[]).filter(m=>m.private_qa))model.add(new Option([m.name,m.model,m.base_url].filter(Boolean).join(" · "),m.id));
@@ -670,10 +723,16 @@ const views = {
       e.preventDefault();
       const answerElement = $("#answer");
       const f = new FormData(e.target),
-        task = f.get("task"),
+        task = scope.value==="project" ? "ask" : f.get("task"),
         ids = f.getAll("document-id");
       const b = e.submitter;
       const searchOnly = b.name === "search-only";
+      if (!searchOnly && joint() && (ids.length<2 || ids.length>20)) {
+        picker.open=true;
+        answerElement.innerHTML=empty("请选择 2—20 份资料","仅已启用且可复用的资料能用于综合编写。");
+        picker.scrollIntoView({block:"nearest"});
+        return;
+      }
       const filters = {ids, match: searchOnly ? f.get("match") : "hybrid"};
       for (const key of ["category_id", "classification", "department", "filename", "industry", "extension", "validity"]) {
         const value = f.get(key)?.trim();
@@ -744,10 +803,11 @@ const views = {
         if (data.state === "queued" && task === "ask") {
           data = await waitAnswer(data.id);
         } else if (data.state === "queued") {
+          state.jobScope="";
           state.page = "jobs";
           location.hash = "jobs";
           await render();
-          message("已按资料拆分提交；每份处理后保存，可在任务中查看或停止。");
+          message(joint()?"综合编写已提交，完成一节即暂存，可查看或停止。":"已按资料拆分提交；每份处理后保存，可在任务中查看或停止。");
           return;
         }
         answerElement.innerHTML = `<section class="panel answer"><h2>知识助手</h2><p class="hint">AI 生成内容仅供参考，请核验引用原文、版本和适用范围。</p>${data.paragraphs.map((p) => `<p>${answerParagraph(p, data.sources)}</p>`).join("")}${data.missing.length ? `<h3>资料不足或待确认</h3><ul>${data.missing.map((x) => `<li>${esc(typeof x === "string" ? x : x.text || JSON.stringify(x))}</li>`).join("")}</ul>` : ""}<details><summary>来源详情 · ${data.sources.length} 条</summary>${data.sources.map((s, index) => `<p class="sources">[${index + 1}] ${esc(citationLabel(s))}${videoJump(s)}</p>`).join("")}</details>${data.validity_warnings.map((w) => `<p class="hint">${esc(w)}</p>`).join("")}</section>`;
@@ -756,7 +816,7 @@ const views = {
         else answerElement.innerHTML = empty("本次未生成", err.message);
       } finally {
         controls.forEach(c=>c.disabled=false);
-        b.textContent = searchOnly ? "仅检索资料" : "生成有依据的回答";
+        b.textContent = searchOnly ? "仅检索资料" : submitLabel();
       }
     };
   },
@@ -770,9 +830,10 @@ const views = {
     }
     if(state.page!=="jobs")return;
     const labels={"upload-file":"项目上传","template-upload":"模板上传",share:"纳入内部知识库",analyze:"项目解析",generate:"报告生成",assembly:"组装总稿",preflight:"资料预检",
-      "knowledge-qa":"项目问答","structured-extract":"结构化提取",upload:"资料解析入库",feed:"官方来源检查",answer:"知识问答",compose:"分文档编写"};
+      "knowledge-qa":"项目问答","structured-extract":"结构化提取",upload:"资料解析入库",feed:"官方来源检查",answer:"知识问答",compose:"知识编写"};
     const rows=library.map(r=>({...r,scope:"library",name:"共享知识库",description:progressText(r.progress),
-      buttons:["queued","running"].includes(r.state)?action("cancel-job","停止",r.id):
+      buttons:["queued","running"].includes(r.state)?action("cancel-job","停止",r.id)+
+        (r.kind==="compose"&&r.state==="running"?action("job-result","查看进度",r.id):""):
         ["compose","answer"].includes(r.kind)?action("job-result","查看已完成结果",r.id):videoJobLink(r)}));
     for(const p of projects) {
       const project={scope:p.id,name:p.name,buttons:action("open-project","打开项目",p.id)};
@@ -908,7 +969,7 @@ const views = {
       job_submit:"提交任务",job_cancel:"请求取消任务",job_cancelled:"任务已取消",job_completed:"任务完成",job_failed:"任务失败",job_result:"查看任务结果",
       plan_save:"保存套餐",order_create:"创建订单",transfer_submit:"提交付款说明",transfer_reject:"退回核账",payment_confirmed:"确认付款",subscription_required:"需开通订阅",
       feed_save:"保存法规来源",feed_check:"检查法规更新",feed_fallback:"使用备用法规来源",official_repeal:"标记废止",snapshot_read:"读取快照",view_regulation_updates:"查看法规更新",
-      encrypted_backup:"加密备份",encrypted_restore:"恢复备份",category_save:"保存分类",message_create:"提交留言",message_reply:"回复留言",
+      encrypted_backup:"加密备份",encrypted_restore:"恢复备份",category_save:"保存分类",category_delete:"删除分类",message_create:"提交留言",message_reply:"回复留言",
       model_config:"配置模型",notice_publish:"发布公告",organization_create:"创建组织",organization_member_create:"添加组织成员",
       account_enable:"恢复账号",account_disable:"停用账号"
     };
@@ -1057,6 +1118,8 @@ async function upload(existing) {
   const batch = Array.isArray(existing),
     single = existing && !batch ? existing : null;
   const old = single ? await api("/api/metadata?id=" + single.id) : {};
+  const submitted = new Set();
+  const video = file => /\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(file.name);
   form(
     batch ? "批量更新所选文件" : single ? "上传新修订" : "上传资料",
     label(
@@ -1064,9 +1127,11 @@ async function upload(existing) {
       `<input name="files" type="file" ${single ? "" : "multiple"} required>`,
       true,
     ) +
-      (!batch && isInternal() ? '<p class="hint full">内部视频请单独选择一个文件，支持 MP4、MOV、MKV、AVI、WebM、M4V，最大 512 MB、最长 2 小时。其他资料每批不超过 200 MB。</p>' : "") +
+      (isInternal() ? '<p class="hint full">内部资料可混选视频和文档。视频逐个提交，每个最大 512 MB、最长 2 小时，支持 MP4、MOV、MKV、AVI、WebM、M4V。</p>' : "") +
+      '<p class="hint full">每批最多 10 份，非视频资料合计不超过 200 MB。关闭窗口将停止后续提交，已入队任务可在任务中心查看。</p>' +
+      '<p class="full" role="status" id="upload-progress" hidden></p><p class="full verification-error" role="alert" data-form-error></p>' +
       (batch
-        ? '<p class="hint full">选择与所选资料同名的新版文件；重名资料请单独更新。每批最多10份、合计200MB。</p>'
+        ? '<p class="hint full">选择与所选资料同名的新版文件；重名资料请单独更新。</p>'
         : label(
             "部门",
             input(
@@ -1100,59 +1165,84 @@ async function upload(existing) {
           )),
     async (f) => {
       const files = f.getAll("files");
-      if (files.some(file => /\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(file.name))) {
-        if (batch || files.length !== 1) throw Error("请一次选择一份视频，更新视频请点该资料的「更新」。");
-        if (!isInternal() || (single?.classification || f.get("classification")) !== "internal")
-          throw Error("视频请上传到公司内部资料。");
-        const file = files[0];
-        if (!file.size || file.size > 512_000_000) throw Error("单个视频须大于 0 且不超过 512 MB");
-        const params = new URLSearchParams({ name: file.name, department: single?.department ?? f.get("department") });
-        if (single) params.set("id", single.id);
-        const button = $("#detail-form button.primary");
-        button.textContent = `正在上传 ${(file.size / 1e6).toFixed(1)} MB…`;
-        try {
-          await api("/api/upload-video?" + params, file);
-        } finally {
-          button.textContent = "提交本地解析任务";
+      if (!files.length || files.length>10 || files.some(file=>!file.size))
+        throw Error("每批请选择 1—10 份非空资料");
+      if (new Set(files.map(file=>file.name)).size!==files.length)
+        throw Error("同名文件请分批提交");
+      if (files.filter(file=>!video(file)).reduce((n,file)=>n+file.size,0)>200_000_000)
+        throw Error("非视频资料每批合计不能超过 200 MB");
+      const entries=files.map(file=>{
+        const matches=batch?existing.filter(d=>d.name===file.name):[single];
+        if(matches.length!==1)throw Error(file.name+" 未能唯一对应到所选资料，请单独更新");
+        const doc=matches[0], department=doc?.department??f.get("department");
+        const classification=doc?.classification??f.get("classification");
+        if(video(file)){
+          if(!isInternal()||classification!=="internal")throw Error("视频仅可上传到内部资料");
+          if(file.size>512_000_000)throw Error(file.name+" 超过视频上限 512 MB");
         }
-        state.page = "jobs";
-        location.hash = "jobs";
-        return;
-      }
-      if (
-        !files.length ||
-        files.length > 10 ||
-        files.reduce((sum, file) => sum + file.size, 0) > 200_000_000
-      )
-        throw Error("每批选择1—10份，合计不超过200MB");
-      const mapped = files.map((file) => {
-        if (!batch) return { file, document: single };
-        const matches = existing.filter((d) => d.name === file.name);
-        if (matches.length !== 1)
-          throw Error(file.name + "未能唯一对应到所选资料，请单独更新");
-        return { file, document: matches[0] };
+        return {file, id:doc?.id, department, classification,
+          key:JSON.stringify([doc?.id,file.name,file.size,file.lastModified])};
       });
-      const payloads = [];
-      for (const { file, document } of mapped) {
-        const content = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(",")[1]);
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-        payloads.push({
-          name: file.name,
-          content_base64: content,
-          id: document?.id,
-          department: document?.department ?? f.get("department"),
-          classification: document?.classification ?? f.get("classification"),
-          metadata: {
-            source_url: f.get("source_url") || old.source_url || "",
-          },
-        });
+      const pending=entries.filter(e=>!submitted.has(e.key));
+      const dialog=$("#detail"), picker=$("#detail-form [name=files]"), progress=$("#upload-progress");
+      const controller=new AbortController(), stop=()=>controller.abort();
+      dialog.addEventListener("close",stop,{once:true});
+      progress.hidden=false;
+      picker.disabled=true;
+      $("#detail-form [data-form-error]").textContent="";
+      const show=name=>{
+        const done=entries.filter(e=>submitted.has(e.key)).length;
+        progress.textContent=`已提交 ${done}/${entries.length} 份 · ${name}`;
+      };
+      try {
+        const jobs=await api("/api/jobs",undefined,false,controller.signal);
+        if(jobs.filter(j=>j.user_id===state.user.id&&["queued","running"].includes(j.state)).length+pending.length>10)
+          throw Error("当前队列剩余位置不足，请等前一批任务完成后再提交");
+        const payload=async ({file,id,department,classification})=>{
+          show("读取 "+file.name);
+          const content=await new Promise((resolve,reject)=>{
+            const reader=new FileReader();
+            reader.onload=()=>resolve(String(reader.result).split(",")[1]);
+            reader.onerror=()=>reject(Error(file.name+" 读取失败"));
+            reader.readAsDataURL(file);
+          });
+          return {id,name:file.name,department,classification,content_base64:content,
+            metadata:{source_url:f.get("source_url")||old.source_url||""}};
+        };
+        const normal=pending.filter(e=>!video(e.file));
+        if(batch && normal.length){
+          const payloads=[];
+          for(const entry of normal){
+            controller.signal.throwIfAborted();
+            payloads.push(await payload(entry));
+          }
+          show("批量更新 "+normal.length+" 份文档");
+          await api("/api/bulk-update",{files:payloads},false,controller.signal);
+          for(const e of normal)submitted.add(e.key);
+        }
+        for(const e of pending){
+          if(submitted.has(e.key))continue;
+          controller.signal.throwIfAborted();
+          if(video(e.file)){
+            const params=new URLSearchParams({name:e.file.name,department:e.department});
+            if(e.id)params.set("id",e.id);
+            show(`上传 ${e.file.name}（${(e.file.size/1e6).toFixed(1)} MB）`);
+            await api("/api/upload-video?"+params,e.file,false,controller.signal);
+          }else{
+            const data=await payload(e);
+            show("上传 "+e.file.name);
+            await api("/api/upload",data,false,controller.signal);
+          }
+          submitted.add(e.key);
+        }
+      }catch(err){
+        show("提交暂停");
+        throw Error(err.message+"。请核对任务中心。留在本窗口重试将跳过已确认提交的文件。");
+      }finally{
+        picker.disabled=false;
+        dialog.removeEventListener("close",stop);
       }
-      if (batch) await api("/api/bulk-update", { files: payloads });
-      else for (const payload of payloads) await api("/api/upload", payload);
+      state.jobScope="";
       state.page = "jobs";
       location.hash = "jobs";
     },
@@ -1202,7 +1292,10 @@ function guideContent(g) {
     <details><summary>禁止、必须及要求条款</summary>${clauses || "<p>未识别到明确条款。</p>"}</details>
     <details open><summary>风险核对</summary>${(g.risk_prompts || []).map(c => `<p>${esc(c.text)}<small>${esc(c.locator)}</small></p>`).join("") || "待人工核对"}</details>
     <details open><summary>应急预案匹配</summary>${(g.emergency_matches || []).map(c => `<p>${esc(c.topic)}<small>依据 · ${esc(c.basis)} · ${esc(c.locator)}</small>
-      ${c.documents?.length ? c.documents.map(d=>action("preview",d.name+" · v"+d.revision,d.id)).join("") : "<small>建议类型，未找到有权预览的同主题预案。</small>"}</p>`).join("") || "未识别到明确的应急场景。"}</details>
+      ${c.documents?.length ? c.documents.map(d=>
+        action("preview",d.name+" · v"+d.revision,d.id)+
+        (d.match_type==="body" ? `<small>正文匹配 · ${esc(d.keyword)} · ${esc(d.locator)}</small><span>${esc(d.excerpt)}</span>` :
+          "<small>标题相关，请打开预案核对内容。</small>")).join("") : "<small>建议类型，未找到有权预览的同主题预案。</small>"}</p>`).join("") || "未识别到明确的应急场景。"}</details>
     <p class="hint">按文本规则提取，适用性和完整性请对照原件核验。</p>`;
 }
 
@@ -1365,6 +1458,9 @@ function progressText(text) {
       return `${r.name} · 抽帧 ${v.frames} 张 · 画面文字 ${v.ocr} 帧 · ${subs} · ${speech} · ${r.note || "请到资料列表审核启用"}`;
     }
     if (r.revision) return "已入库 · 修订 v" + r.revision + " · 待审核";
+    if (r.sections_completed && !r.sections_with_text) return "未生成正文，请查看各节资料缺口";
+    if (r.sections_completed && r.sections_completed===r.sections_with_text) return "已生成 "+r.sections_completed+" 节草稿，请核对来源";
+    if (r.sections_completed) return `已处理 ${r.sections_completed} 节 · ${r.sections_with_text} 节有正文 · 其余请核对缺口`;
     if (r.result_available) return "结果已保存，可查看";
     if (r.catalog_entries) return "已保存 " + r.catalog_entries + " 条标准线索，标记废止 " + (r.updated?.length||0) + " 份，详情见法规更新的结果与快照";
     if (Array.isArray(r.new))
@@ -1487,22 +1583,40 @@ const actions = {
       "/api/download?id=" + id,
       state.docs.find((d) => d.id === id)?.name || "原文件",
     ),
-  category: () =>
-    form(
-      "新增分类",
-      label("分类名称", input("name", "text", "", "required")) +
-        label(
-          "上级分类",
-          select("parent_id", [
-            ["", "根目录"],
-            ...state.categories.map((c) => [
-              c.id,
-              categoryLabel(c, state.categories),
-            ]),
-          ]),
-        ),
-      (f) => api("/api/categories", Object.fromEntries(f)),
-    ),
+  categories: () => {
+    const path = c => categoryLabel(c, state.categories);
+    const list = [...state.categories].sort((a,b)=>path(a).localeCompare(path(b),"zh-CN"));
+    modal("管理分类", action("category", "新增分类", "", "primary") +
+      '<p class="hint">编辑可更名或调整上级。分类下有文件、子分类或关联套餐时，需先解除关联。</p>' +
+      table(["分类路径", "操作"], list.map(c =>
+        `<tr><td>${esc(path(c))}</td><td>${action("category","编辑",c.id)}${action("category-delete","删除",c.id,"danger")}</td></tr>`)));
+  },
+  category: (id) => {
+    const item = state.categories.find(c=>c.id===id);
+    const descendants = new Set(item ? [id] : []);
+    if (item) {
+      let previous;
+      do {
+        previous = descendants.size;
+        for (const c of state.categories) if (descendants.has(c.parent_id)) descendants.add(c.id);
+      } while (descendants.size !== previous);
+    }
+    const parents = state.categories.filter(c=>!descendants.has(c.id));
+    form(item ? "编辑分类" : "新增分类",
+      label("分类名称", input("name", "text", item?.name || "", 'required maxlength="100"')) +
+      label("上级分类", select("parent_id", [["", "根目录"],
+        ...parents.map(c=>[c.id, categoryLabel(c, state.categories)])], item?.parent_id || "")) +
+      '<p class="full verification-error" role="alert" data-form-error></p>',
+      f => api("/api/categories", {...Object.fromEntries(f), ...(item ? {category_id:id} : {})}));
+  },
+  "category-delete": id => {
+    const item = state.categories.find(c=>c.id===id);
+    if (!item) throw Error("请刷新资料列表");
+    form("删除空分类",
+      `<p class="full">确认删除「${esc(categoryLabel(item,state.categories))}」？此操作无法撤销。</p>
+      <p class="full verification-error" role="alert" data-form-error></p>`,
+      () => api("/api/category-delete", {category_id:id}), "确认删除");
+  },
   "batch-category": () => {
     const ids = selected();
     form(
@@ -1676,12 +1790,15 @@ const actions = {
   },
   "job-result": async (id) => {
     const result = await api("/api/job-result?id=" + id);
+    const combined=["summary_joint","plan_joint"].includes(result.task);
+    const count=new Set(result.documents.flatMap(d=>d.sources.map(s=>s.id.split(":")[0]))).size;
+    const header=combined ? `<p class="scope-note">${result.method==="exact_names"?"按清单名称逐项精确核对 · 未调用生成模型。":""}已暂存 ${result.documents.length}/${result.sections_total} 节，检索命中 ${result.matched_count} 份，当前可见正文引用 ${count}/${result.selected_count} 份资料。${count<2?"现有引用不足两份，尚未形成跨资料印证。":""}仅供专业复核。</p>` : "";
     modal(
-      "已完成的逐份资料编写",
-      result.documents
+      combined ? (result.task==="plan_joint"?"应急预案 · 综合草稿":"多文档综合总结") : "已完成的编写结果",
+      header+result.documents
         .map(
           (d) =>
-            `<section class="panel answer"><h3>${esc(state.docs.find(doc=>doc.id===d.id)?.name || d.sources[0]?.source || "资料处理结果")}</h3>${(d.validity_warnings||[]).map(w=>`<p class="hint">${esc(w)}</p>`).join("")}${d.paragraphs.map((p) => `<p>${answerParagraph(p, d.sources)}</p>`).join("")}<ul>${d.missing.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><details><summary>参考来源</summary>${d.sources.map((s, index) => `<p>[${index + 1}] ${esc(citationLabel(s))}${videoJump(s)}</p>`).join("")}</details></section>`,
+            `<section class="panel answer"><h3>${esc(d.heading || state.docs.find(doc=>doc.id===d.id)?.name || d.sources[0]?.source || "资料处理结果")}</h3>${(d.validity_warnings||[]).map(w=>`<p class="hint">${esc(w)}</p>`).join("")}${d.paragraphs.map((p) => `<p>${answerParagraph(p, d.sources)}</p>`).join("")}<ul>${d.missing.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><details><summary>参考来源</summary>${d.sources.map((s, index) => `<p>[${index + 1}] ${esc(citationLabel(s))}${videoJump(s)}</p>`).join("")}</details></section>`,
         )
         .join(""),
     );

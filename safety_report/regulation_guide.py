@@ -76,3 +76,30 @@ def interpret_guide(text, chunks):
     return {"guide_version": GUIDE_VERSION, "industry_tags": tags or ["通用安全"],
             "scope_clauses": scope, "scenarios": scenes, "mandatory_clauses": clauses,
             "compliance_checks": checks, "risk_prompts": risks, "emergency_matches": plans}
+
+
+def match_emergency_plan(match, plan, chunks):
+    """Find one verifiable scene reference. Callers supply only authorized plan text."""
+    basis = match["basis"]
+    words = next((words.split() for _, words, _, topic in SCENARIOS
+                  if topic == match["topic"] and basis in words.split()), [])
+    keywords = [basis, *(word for word in words if word != basis)]
+    result = {"id": plan["id"], "name": plan["name"], "revision": plan["current_revision"]}
+    # Prefer the regulation's original term over a related scenario term, even
+    # when the latter occurs earlier. Retain only a short, unmodified passage.
+    for word in keywords:
+        for index, chunk in enumerate(chunks, 1):
+            text = chunk.get("text") or ""
+            start = text.find(word)
+            if start < 0:
+                continue
+            left = max(0, start - 48, text.rfind("\n", 0, start) + 1)
+            right = min(len(text), start + len(word) + 72)
+            excerpt = text[left:right].partition("\n")[0].strip()
+            return {**result, "match_type": "body", "keyword": word, "excerpt": excerpt,
+                    "locator": chunk.get("locator") or f"chunk[{index}]"}
+    # For a preview-only plan the authorized title is the only evidence.
+    for word in keywords:
+        if word in plan["name"]:
+            return {**result, "match_type": "title", "locator": "文件名", "keyword": word, "excerpt": ""}
+    return None

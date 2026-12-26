@@ -923,7 +923,7 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
             # Two libraries may contain the same official revision.
             locator = chunk.get("locator") or ""
             key = (chunk.get("source_url") or chunk["document_id"], chunk.get("source_heading"),
-                   chunk.get("text", ""), locator if locator.startswith(("video[", "xl/worksheets/")) else "")
+                   chunk.get("text", ""), locator if locator.startswith(("video[", "xl/worksheets/", "CAD/")) or (reusable and locator.startswith("body[")) else "")
             if key not in seen:
                 seen.add(key)
                 unique.append(chunk)

@@ -212,6 +212,11 @@ class BillingMixin:
         ) - {"public_regulation"}:
             raise ValueError("商用套餐禁止内部资料范围")
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if rights.get("categories") and set(rights["categories"]) - {
+                row[0] for row in c.execute("SELECT id FROM categories")
+            }:
+                raise ValueError("套餐包含不存在的分类，请刷新后重新选择")
             c.execute(
                 "INSERT OR REPLACE INTO plans VALUES(?,?,?,?,?,?,?)",
                 (

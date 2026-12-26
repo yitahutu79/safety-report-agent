@@ -391,7 +391,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     "/api/metadata": "preview",
                     "/api/download": "download",
                     "/api/documents": "documents",
-                    "/api/categories": "documents",
+                    "/api/categories": "manage" if post else "documents",
                     "/api/me": None,
                     "/api/status": None,
                 }.get(path, "manage")
@@ -511,6 +511,8 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     return self.reply(docs)
                 if path == "/api/trash" and not post:
                     return self.reply(store.trash(u))
+                if path == "/api/category-delete" and post:
+                    return self.reply(store.delete_category(u, v["category_id"]))
                 if path == "/api/categories":
                     return self.reply(
                         store.save_category(u, **v) if post else store.categories(u)
@@ -901,7 +903,9 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                             ),
                             202,
                         )
-                    if path == "/api/compose" and v.get("async"):
+                    if path == "/api/compose" and (v.get("async") or v.get("task") in ("summary_joint", "plan_joint")):
+                        if not isinstance(v.get("filters", {}), dict):
+                            raise ValueError("请检查检索筛选条件")
                         if not jobs:
                             raise ValueError("任务队列未启用")
                         return self.reply(

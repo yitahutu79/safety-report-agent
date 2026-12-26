@@ -258,13 +258,60 @@ def mem_standard_pdf(snapshot, fetcher):
     raise ValueError('标准发布页面未取得可解析的官方 PDF 正文')
 
 
+# The permitted detail paths and article containers are specific to each site.
+FUJIAN_RULES = "https://yjt.fujian.gov.cn/zwgk/zcfg/flfggz/"
+GUANGZHOU_RULES = "https://yjglj.gz.gov.cn/zwgk/zcwj/flfg/"
+SHENZHEN_RULES = "https://yjgl.sz.gov.cn/zwgk/xxgkml/zcfgjjd/zcfg/"
+REGIONAL_RULES = {
+    FUJIAN_RULES: (r"\d{6}/t\d{8}_\d+\.htm", "article_content"),
+    GUANGZHOU_RULES: (r"content/post_\d+\.html", "article_con"),
+    SHENZHEN_RULES: (r"content/post_\d+\.html", "view_box"),
+}
+
+
+def regional_link(directory, href):
+    url = urljoin(directory, href)
+    if directory not in REGIONAL_RULES:
+        return url
+    # The Guangzhou index uses absolute http links but serves the same articles
+    # over HTTPS. Never fetch over HTTP or rewrite links from unrelated domains.
+    if directory == GUANGZHOU_RULES and url.startswith(directory.replace("https:", "http:")):
+        url = "https:" + url[len("http:"):]
+    if url.startswith(directory) and re.fullmatch(REGIONAL_RULES[directory][0], url[len(directory):]):
+        return url
+    return ""
+
+
+def regional_text(source, container):
+    from lxml import html
+
+    page = html.fromstring(source)
+    roots = page.xpath(
+        '//div[contains(concat(" ",normalize-space(@class)," "),concat(" ",$container," "))]',
+        container=container,
+    )
+    if len(roots) != 1:
+        raise ValueError("地方政策正文区未能唯一定位，已跳过该页面")
+    root = roots[0]
+    for node in root.xpath(".//script|.//style|.//noscript"):
+        node.drop_tree()
+    # Keep headings, paragraphs, unwrapped text and table cell text in DOM order.
+    for node in root.xpath(".//br|.//p|.//div|.//li|.//tr|.//h1|.//h2|.//h3|.//h4"):
+        node.tail = "\n" + (node.tail or "")
+    for node in root.xpath(".//td|.//th"):
+        node.tail = "\t" + (node.tail or "")
+    return "\n".join(line.strip() for line in root.text_content().splitlines() if line.strip())
+
+
 def listing_candidates(first, round_no):
     links = Links()
     links.feed(decode(first["raw"]))
     directory = first["url"].rstrip('/') + '/'
     items = {}
     for href, label in links.links:
-        url = urljoin(first["url"], href)
+        url = regional_link(first["url"], href)
+        if not url or not label:
+            continue
         try:
             parsed = official_url(url)
         except ValueError:
@@ -274,7 +321,9 @@ def listing_candidates(first, round_no):
         if directory == MEM_STANDARDS:
             if not mem_standard_page(url):
                 continue
-        elif not any(word in label for word in ("法", "规", "条例", "标准", "废止", "修订", "安全", "目录")):
+        elif directory not in REGIONAL_RULES and not any(
+            word in label for word in ("法", "规", "条例", "标准", "废止", "修订", "安全", "目录")
+        ):
             continue
         if directory == "https://yjj.yantai.gov.cn/" and "/col41225/art/" not in url:
             continue
@@ -385,6 +434,11 @@ def extract_document(snapshot):
     source = decode(snapshot["raw"])
     if "text/plain" in snapshot["content_type"]:
         text = source
+    elif snapshot["url"].startswith(tuple(REGIONAL_RULES)):
+        directory = next(d for d in REGIONAL_RULES if snapshot["url"].startswith(d))
+        if not regional_link(directory, snapshot["url"]):
+            raise ValueError("该地址不是地方政策正文页")
+        text = regional_text(source, REGIONAL_RULES[directory][1])
     elif snapshot["url"].startswith("https://www.gov.cn/zhengce/content/"):
         # The generic readability fallback often chooses the accessibility/login navigation.
         from lxml import html
@@ -542,6 +596,53 @@ class RegulationsMixin:
         self.audit(u["id"], "feed_save", fid)
         return {"id": fid}
 
+    def _link_emergency_plans(self, u, did, matches):
+        from .regulation_guide import match_emergency_plan
+
+        # Matches depend on the requesting account. Never store these links or
+        # snippets back in the public regulation's metadata.
+        for match in matches:
+            match["documents"] = []
+        if not matches:
+            return
+        # A scan may have a generic file name. Its category can identify the
+        # document type, but can never supply the scenario or grant access.
+        with self.connect() as c:
+            categorized = {row[0] for row in c.execute("""
+                WITH RECURSIVE plans(id) AS (
+                    SELECT id FROM categories WHERE name LIKE '%预案%'
+                        OR name LIKE '%现场处置方案%' OR name LIKE '%应急处置方案%'
+                    UNION
+                    SELECT c.id FROM categories c JOIN plans p ON c.parent_id = p.id
+                )
+                SELECT document_id FROM document_details WHERE category_id IN (SELECT id FROM plans)
+            """)}
+        for plan in self.catalog(u):
+            if plan["id"] == did or plan["status"] != "approved":
+                continue
+            if plan["id"] not in categorized and not re.search("预案|现场处置方案|应急处置方案", plan["name"]):
+                continue
+            try:
+                readable = self.can_read_text(u, plan)
+                chunks = self.revision(u, plan["id"], plan["current_revision"]) if readable else ()
+                links = [match_emergency_plan(m, plan, chunks) for m in matches]
+                if not any(links):
+                    continue
+                # The current revision or grant can change while matching.
+                current = self.document(plan["id"])
+                if (current["status"] != "approved" or current["current_revision"] != plan["current_revision"]
+                        or self.mode(u, current) not in {"preview", "download"}):
+                    continue
+                allow_body = readable and self.can_read_text(u, current)
+            except Forbidden:
+                continue
+            for match, link in zip(matches, links):
+                if link and (link["match_type"] == "title" or allow_body):
+                    match["documents"].append(link)
+        for match in matches:
+            match["documents"].sort(key=lambda d: (d["match_type"] != "body", d["keyword"] != match["basis"]))
+            del match["documents"][5:]
+
     def reading_guide(self, u, did):
         doc = self.document(did)
         if doc["classification"] != "public_regulation" or self.mode(u, doc) not in {"preview", "download"}:
@@ -564,11 +665,7 @@ class RegulationsMixin:
                         "mandatory_clauses", "risk_prompts", "emergency_matches", "compliance_checks", "scenarios"):
                 guide[key] = meta.get(key)
             if guide["emergency_matches"]:
-                plans = [d for d in self.catalog(u) if d["id"] != did and d["status"] == "approved"
-                         and re.search("预案|现场处置方案", d["name"])]
-                for match in guide["emergency_matches"]:
-                    match["documents"] = [{"id": d["id"], "name": d["name"], "revision": d["current_revision"]}
-                                          for d in plans if match["basis"] in d["name"]][:5]
+                self._link_emergency_plans(u, did, guide["emergency_matches"])
             if u["role"] == "superadmin":
                 guide["snapshot_id"] = meta.get("snapshot_id")
                 guide["status_snapshot_id"] = meta.get("status_snapshot_id")
@@ -1013,6 +1110,9 @@ RECOMMENDED_FEEDS = [
     {"name": "应急管理部 · 行政法规", "url": MEM_LAWS, "kind": "listing"},
     {"name": "应急管理部 · 中华人民共和国安全生产法", "url": "https://www.mem.gov.cn/fw/flfgbz/fg/202107/t20210716_416558.shtml", "kind": "document"},
     {"name": "广东省应急管理厅 · 政策法规", "url": "https://yjgl.gd.gov.cn/gk/flfgbz/index.html", "kind": "listing"},
+    {"name": "福建省应急管理厅 · 法律法规规章", "url": FUJIAN_RULES, "kind": "listing"},
+    {"name": "广州市应急管理局 · 法律法规", "url": GUANGZHOU_RULES, "kind": "listing"},
+    {"name": "深圳市应急管理局 · 政策法规", "url": SHENZHEN_RULES, "kind": "listing"},
     {"name": "烟台市应急管理局 · 政策文件", "url": "https://yjj.yantai.gov.cn/", "kind": "listing"},
     {"name": "设备安全标准 · 电镀生产装备安全技术条件", "url": EQUIPMENT_STANDARD, "kind": "document"},
     {
@@ -1080,7 +1180,9 @@ def discover_from_official_directory(query, fetcher=fetch_official):
             for href, label in parser.links:
                 if len(label) < 8 or not any(word in label for word in ("办法", "条例", "标准", "规定", "规范", "法律")):
                     continue
-                url = urljoin(snapshot["url"], href)
+                url = regional_link(snapshot["url"], href)
+                if not url:
+                    continue
                 try:
                     official_url(url)
                 except ValueError:

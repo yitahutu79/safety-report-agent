@@ -65,6 +65,11 @@ class Jobs:
             self.store.admin(u)
         elif not self.complete:
             raise ValueError("独立内网模型尚未配置")
+        if kind == "compose":
+            from .enterprise_synthesis import JOINT_TASKS, validate_selection
+
+            if payload.get("task") in JOINT_TASKS:
+                validate_selection(payload)
         jid = secrets.token_hex(16)
         with self.store.connect() as c:
             if (
@@ -288,20 +293,12 @@ class Jobs:
                 )
                 answer["id"] = ""
                 self.checkpoint(jid)
-                with s.connect() as c:
-                    c.execute(
-                        "INSERT INTO job_results VALUES(?,?)",
-                        (
-                            jid,
-                            s.seal(
-                                json.dumps(
-                                    {"documents": [answer]}, ensure_ascii=False
-                                ).encode(),
-                                s.realm + ":job-result:" + jid,
-                            ),
-                        ),
-                    )
+                self.save_result(jid, {"documents": [answer]})
                 result = {"result_available": True}
+            elif payload.get("task") in ("summary_joint", "plan_joint"):
+                from .enterprise_synthesis import synthesize
+
+                result = synthesize(self, u, jid, payload)
             else:
                 from .enterprise_qa import answer_question
 
@@ -348,17 +345,7 @@ class Jobs:
                         )
                         result["documents"].append({"id": did, **answer})
                     self.checkpoint(jid)
-                    with s.connect() as c:
-                        c.execute(
-                            "INSERT OR REPLACE INTO job_results VALUES(?,?)",
-                            (
-                                jid,
-                                s.seal(
-                                    json.dumps(result, ensure_ascii=False).encode(),
-                                    s.realm + ":job-result:" + jid,
-                                ),
-                            ),
-                        )
+                    self.save_result(jid, result)
                 result = {
                     "documents_completed": len(result["documents"]),
                     "result_available": True,
@@ -420,6 +407,14 @@ class Jobs:
                 )
             ]
 
+    def save_result(self, jid, data):
+        with self.store.connect() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO job_results VALUES(?,?)",
+                (jid, self.store.seal(json.dumps(data, ensure_ascii=False).encode(),
+                                      self.store.realm + ":job-result:" + jid)),
+            )
+
     def result(self, u, jid):
         with self.store.connect() as c:
             operation = c.execute(
@@ -453,19 +448,24 @@ class Jobs:
                     (not had_text or self.store.can_read_text(u, self.store.document(did)))
                     for did, (revision, had_text) in access.items()
                 )
+                if allowed and data.get("task") in ("summary_joint", "plan_joint"):
+                    from .enterprise_synthesis import available
+
+                    allowed = all(available(self.store, u, did, rev, data["task"] == "plan_joint")
+                                  for did, (rev, _) in access.items())
             except Forbidden:
                 allowed = False
             if not allowed:
                 data["documents"][i] = {
-                    "id": part["id"],
+                    "id": part["id"], "heading": part.get("heading", ""),
                     "paragraphs": [],
                     "sources": [],
                     "missing": ["资料已下架或当前权限已变更，不再展示先前结果"],
                 }
         data["documents"] = [
             {
-                k: part.get(k, [])
-                for k in ("id", "paragraphs", "missing", "sources", "validity_warnings")
+                **{k: part.get(k, []) for k in ("id", "paragraphs", "missing", "sources", "validity_warnings")},
+                **({"heading": part["heading"]} if part.get("heading") else {}),
             }
             for part in data.get("documents", [])
         ]

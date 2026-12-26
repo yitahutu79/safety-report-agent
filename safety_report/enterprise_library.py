@@ -12,12 +12,31 @@ class LibraryMixin:
                 dict(r) for r in c.execute("SELECT * FROM categories ORDER BY name")
             ]
 
-    def save_category(self, u, name, parent_id="", category_id=None):
+    def save_category(self, u, name, parent_id=None, category_id=None):
         self.admin(u)
-        cid = category_id or secrets.token_hex(16)
-        if not str(name).strip() or len(name) > 100:
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
             raise ValueError("分类名称需1—100字")
-        with self.connect() as c:
+        name = name.strip()
+        if not name.isprintable():
+            raise ValueError("分类名称不能含控制字符")
+        if category_id is not None and (not isinstance(category_id, str) or not category_id):
+            raise ValueError("分类编号无效")
+        if parent_id is not None and not isinstance(parent_id, str):
+            raise ValueError("上级分类编号无效")
+        cid = category_id or secrets.token_hex(16)
+        with self.lock, self.connect() as c:
+            # Serialize tree checks with moves and deletes, also across workers.
+            c.execute("BEGIN IMMEDIATE")
+            if category_id:
+                current = c.execute(
+                    "SELECT parent_id FROM categories WHERE id=?", (cid,)
+                ).fetchone()
+                if not current:
+                    raise ValueError("分类不存在，请刷新后重试")
+                # Omission preserves the parent. An empty string explicitly moves to root.
+                if parent_id is None:
+                    parent_id = current[0]
+            parent_id = parent_id or ""
             node = parent_id
             visited = {cid}
             while node:
@@ -30,12 +49,50 @@ class LibraryMixin:
                 if not row:
                     raise ValueError("上级分类不存在")
                 node = row[0]
-            c.execute(
-                "INSERT OR REPLACE INTO categories VALUES(?,?,?)",
-                (cid, name.strip(), parent_id),
-            )
+            if c.execute(
+                "SELECT 1 FROM categories WHERE parent_id=? AND name=? COLLATE NOCASE AND id<>?",
+                (parent_id, name, cid),
+            ).fetchone():
+                raise ValueError("同一上级下已有同名分类")
+            if category_id:
+                c.execute(
+                    "UPDATE categories SET name=?,parent_id=? WHERE id=?",
+                    (name, parent_id, cid),
+                )
+            else:
+                c.execute(
+                    "INSERT INTO categories(id,name,parent_id) VALUES(?,?,?)",
+                    (cid, name, parent_id),
+                )
         self.audit(u["id"], "category_save", cid)
         return {"id": cid}
+
+    def delete_category(self, u, category_id):
+        self.admin(u)
+        if not isinstance(category_id, str) or not category_id:
+            raise ValueError("请选择要删除的分类")
+        with self.lock, self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            key = (category_id,)
+            if not c.execute("SELECT 1 FROM categories WHERE id=?", key).fetchone():
+                raise ValueError("分类不存在，请刷新后重试")
+            if c.execute("SELECT 1 FROM categories WHERE parent_id=?", key).fetchone():
+                raise ValueError("该分类下还有子分类，请先移走或删除子分类")
+            if c.execute("SELECT 1 FROM document_details WHERE category_id=?", key).fetchone():
+                raise ValueError("该分类仍有文件（含回收站），请先将文件移至其他分类")
+            # Orders and subscriptions snapshot entitlements independently of plans.
+            for row in c.execute(
+                """SELECT entitlements,'套餐' AS kind FROM plans
+                   UNION ALL SELECT entitlements,'有效订阅' FROM subscriptions WHERE expires>:now
+                   UNION ALL SELECT entitlements,'待付款或待核账订单' FROM orders
+                   WHERE status='review' OR (status='pending' AND expires>:now)""",
+                {"now": time.time()},
+            ):
+                if category_id in json.loads(row["entitlements"]).get("categories", []):
+                    raise ValueError(f"该分类仍被{row['kind']}引用，暂时无法删除")
+            c.execute("DELETE FROM categories WHERE id=?", key)
+        self.audit(u["id"], "category_delete", category_id)
+        return {"ok": True, "id": category_id}
 
     def change_documents(self, u, ids, action, category_id=""):
         if not isinstance(ids, list) or not 1 <= len(ids) <= 200:
@@ -43,6 +100,7 @@ class LibraryMixin:
         if action not in {"approve", "retire", "delete", "restore", "category"}:
             raise ValueError("批量操作无效")
         with self.lock, self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
             docs = []
             for did in set(ids):
                 d = c.execute("SELECT * FROM documents WHERE id=?", (did,)).fetchone()
@@ -252,15 +310,38 @@ class LibraryMixin:
     def statistics(self, u):
         self.admin(u)
         now = time.time()
+        # Same UTC+8 calendar boundary as the daily billing quotas.
+        day_start = int((now + 8 * 3600) // 86400) * 86400 - 8 * 3600
         with self.connect() as c:
+            c.execute("BEGIN")
+            # Count one HTTP request per user action, not one per retrieval in a batch.
+            # Older qa_answer events cannot be split into text and missing responses.
             usage = c.execute(
-                """SELECT COUNT(CASE WHEN action IN ('request','api_request') THEN 1 END) AS requests,
+                """WITH events AS (
+                       SELECT actor,action,target,outcome,at,
+                              action IN ('request','api_request') AS authenticated
+                       FROM audit
+                   )
+                   SELECT COUNT(CASE WHEN authenticated THEN 1 END) AS requests,
                           COUNT(CASE WHEN action='api_request' THEN 1 END) AS api_requests,
+                          COUNT(DISTINCT CASE WHEN authenticated AND actor IN (SELECT id FROM users)
+                                              THEN actor END) AS active_accounts,
+                          COUNT(DISTINCT CASE WHEN authenticated AND at>=:start AND at<:end
+                                              AND actor IN (SELECT id FROM users)
+                                              THEN actor END) AS active_today,
+                          COUNT(CASE WHEN authenticated AND target='/api/search' THEN 1 END) AS search_requests,
+                          COUNT(CASE WHEN authenticated AND target='/api/ask' THEN 1 END) AS ask_requests,
+                          COUNT(CASE WHEN authenticated AND target='/api/compose' THEN 1 END) AS compose_requests,
                           COUNT(CASE WHEN action='qa_retrieve' THEN 1 END) AS questions,
+                          COUNT(CASE WHEN action='qa_answer' AND outcome='ok' THEN 1 END) AS answers,
+                          COUNT(CASE WHEN action='qa_answer' AND outcome='blocked' THEN 1 END) AS blocked_answers,
+                          COUNT(CASE WHEN action='answer_text' THEN 1 END) AS text_answers,
+                          COUNT(CASE WHEN action='answer_missing' THEN 1 END) AS missing_answers,
                           COUNT(CASE WHEN action='download' THEN 1 END) AS downloads,
                           COUNT(CASE WHEN outcome='denied' THEN 1 END) AS denied,
                           MIN(at) AS audit_oldest
-                   FROM audit"""
+                   FROM events""",
+                {"start": day_start, "end": day_start + 86400},
             ).fetchone()
             return {
                 "documents": c.execute(
