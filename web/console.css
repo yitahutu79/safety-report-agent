@@ -1092,7 +1092,7 @@ header > button {
   font-size: 14px;
 }
 #open-recovery:hover {text-decoration: underline}
-#login-success, #recovery-message:not(:empty), #bind-email-message:not(:empty) {
+#login-success, #recovery-message:not(:empty), .email-feedback:not(:empty) {
   margin-top: 12px;
   background: #e9f5ed;
   color: #185536;
@@ -1101,14 +1101,19 @@ header > button {
   font-size: 14px;
 }
 #recovery-message.verification-error:not(:empty),
-#bind-email-message.verification-error:not(:empty),
 .account-form .verification-error:not(:empty) {
   padding: 9px 12px;
   border-radius: 8px;
   background: #fff0f2;
   color: #8a2435;
 }
-#recovery-form label, #bind-email-form label {margin-top: 12px}
+#recovery-form label, .account-form:not(#detail-form) label {margin-top: 12px}
+#account-security .account-actions {display: flex; flex-wrap: wrap; gap: 8px}
+#sender-settings .account-actions {align-items: center}
+.account-form .hint {margin-top: 8px; font-size: 14px}
+#qq-sender-form .verification-error {margin-top: 12px}
+#change-email-form .email-feedback.verification-error,
+#bind-email-form .email-feedback.verification-error {color: #8a2435; background: #fff0f2}
 .verification-row {display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; margin-top: 6px}
 .verification-row button {padding-inline: 12px; font-size: 14px}
 .verification-row input {min-width: 0; margin: 0}
@@ -1124,7 +1129,13 @@ header > button {
 #account-security .account-setting:last-child {padding-bottom: 0}
 #account-security .account-setting > div {flex: 1 1 225px; overflow-wrap: anywhere}
 #account-security .account-setting .hint {margin: 4px 0 0}
-#detail:has(.account-form) {width: min(470px,94vw)}
+#detail:has(.account-form) {width: min(470px,94vw); max-height: calc(100dvh - 18px); overflow: auto;}
+#detail:has(.account-form) .dialog-head {margin-bottom: 12px}
+.account-form .password-pair {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px}
+.account-form .password-pair label, .account-form .password-pair input {min-width: 0}
+@media (max-width: 400px) {
+  .account-form .password-pair {grid-template-columns: 1fr; gap: 0}
+}
 .account-form .form-grid {grid-template-columns: minmax(0,1fr)}
 .account-form .verification-error:empty {display:none}
 @media(max-width:490px) {

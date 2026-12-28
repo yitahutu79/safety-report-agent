@@ -359,6 +359,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     "/api/checkout", "/api/payment/cancel", "/api/payment/report", "/api/payment/status",
                     "/api/logout", "/api/password", "/api/recovery/info",
                     "/api/recovery/bind-request", "/api/recovery/bind-confirm",
+                    "/api/recovery/change-request", "/api/recovery/change-confirm",
                 }
                 u = store.auth(token, allow_expired=path in billing_paths)
                 if self.headers.get("X-Anshe-Customer-API") == "1" and (
@@ -446,7 +447,15 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     result = jobs.submit_video(u, {"name": name, "department": department,
                                                "classification":"internal", "id":q.get("id")}, self.rfile, size)
                     return self.reply(result, 202)
-                v = self.read_body() if post else {}
+                if path.startswith("/api/recovery/"):
+                    if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                        raise Forbidden("禁止跨站操作")
+                    if post and self.limited((path, u["id"]), 5 if "/sender" in path else 12, 300):
+                        self.close_connection = True
+                        return self.reply({"error": "操作过于频繁，请稍后重试"}, 429)
+                    v = self.read_body(limit=16000) if post else {}
+                else:
+                    v = self.read_body() if post else {}
                 if path == "/api/me":
                     return self.reply(
                         {k: x for k, x in u.items() if not k.startswith("_")}
@@ -460,6 +469,27 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                     return self.reply(store.bind_email_start(u, v["email"], v["current_password"]))
                 if path == "/api/recovery/bind-confirm" and post:
                     return self.reply(store.bind_email_confirm(u, v["email"], v["code"]))
+                if path in {"/api/recovery/change-request", "/api/recovery/change-confirm"} and post:
+                    confirm = path.endswith("-confirm")
+                    expected = {"email", "code", "password"} if confirm else {"email"}
+                    if set(v) != expected:
+                        raise ValueError("请只提交当前账号所需的邮箱改密信息")
+                    if confirm:
+                        return self.reply(store.password_change_finish(u, v["email"], v["code"], v["password"]))
+                    return self.reply(store.password_change_start(u, v["email"]))
+                if path == "/api/recovery/sender":
+                    from .enterprise_qq_sender import configure_sender, remove_sender, sender_info
+
+                    store.admin(u)
+                    if not post:
+                        return self.reply(sender_info(store, u))
+                    if v.get("operation") == "remove":
+                        return self.reply(remove_sender(store, u, v["current_password"]))
+                    if v.get("operation") == "configure":
+                        return self.reply(configure_sender(
+                            store, u, v["email"], v["authorization"], v["current_password"]
+                        ))
+                    raise ValueError("请选择发件邮箱操作")
                 if path == "/api/password" and post:
                     store.set_password(
                         u, v.get("user_id", u["id"]), v["username"], v["password"],

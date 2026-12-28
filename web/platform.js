@@ -72,7 +72,7 @@
   const signout=document.createElement('button');signout.type='button';signout.textContent='退出登录';
   signout.onclick=async()=>{if(!confirm('退出当前账号？请先保存正在编辑的报告。'))return;await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.reload();};
   account.append(accountName,signout);q('.header-tags').append(account);
-  let me=null,activePage='report';
+  let me=null,activePage=location.hash==='#email-settings'?'settings':'report';
   // Keep the report and the knowledge iframe mounted while viewing plans.
   function showSubscription(reason) {
     const dialog = document.createElement('dialog');
@@ -198,11 +198,11 @@
     document.body.classList.toggle('platform-billing-only', !me.report_access);
     for(const b of document.querySelectorAll('[data-platform-page]')){
       const target=b.dataset.platformPage;
-      b.hidden=(!me.report_access&&target!=='billing')||(target==='users'&&!admin)||
+      b.hidden=(!me.report_access&&!['billing','settings'].includes(target))||(target==='users'&&!admin)||
         (['knowledge','evaluation','audit','overview','security'].includes(target)&&me.role!=='superadmin')||
         (target==='billing'&&me.realm!=='commercial')||(target==='report'&&!me.report_access);
     }
-    if(!me.report_access){q('#splash')?.classList.add('splash-hidden');openPage('billing');}else openPage(activePage);
+    if(!me.report_access){q('#splash')?.classList.add('splash-hidden');openPage(activePage==='settings'?'settings':'billing');}else openPage(activePage);
     return true;
   }
   async function login(credential=false) {

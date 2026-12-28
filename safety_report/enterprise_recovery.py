@@ -99,7 +99,7 @@ def smtp_settings():
 def send_recovery_email(settings, recipient, realm, purpose, code):
     """Only the SMTP adapter sees the cleartext code in a message."""
     account = "企业内部账号" if realm == "internal" else "订阅账号"
-    action = "绑定邮箱" if purpose == "bind" else "找回密码"
+    action = {"bind": "绑定邮箱", "change": "修改登录密码", "reset": "找回密码"}[purpose]
     message = EmailMessage()
     message["From"], message["To"] = settings.sender, recipient
     message["Subject"] = f"安设智编 · {account}{action}验证码"
@@ -107,6 +107,10 @@ def send_recovery_email(settings, recipient, realm, purpose, code):
         f"你正在为安设智编{account}{action}。\n\n验证码为 {code}，10 分钟内有效，仅可使用一次。"
         "\n\n请勿向任何人提供验证码。如非本人操作，请忽略本邮件。"
     )
+    _send_message(settings, message)
+
+
+def _send_message(settings, message):
     context = ssl.create_default_context()
     if settings.security == "ssl":
         server = smtplib.SMTP_SSL(settings.host, settings.port, context=context, timeout=10)
@@ -120,7 +124,17 @@ def send_recovery_email(settings, recipient, realm, purpose, code):
             raise ValueError("邮件未被接收")
 
 
+def _slot(purpose):
+    # One pending password operation per account. Login recovery and an in-session
+    # change share a cooldown, but their codes are tagged with distinct purposes.
+    return "reset" if purpose == "change" else purpose
+
+
 class RecoveryMixin:
+    def _smtp(self):
+        from .enterprise_qq_sender import effective_smtp
+        return effective_smtp(self)
+
     def _recovery_tag(self, kind, data):
         label = f"anshe-recovery-v1/{self.realm}/{kind}/".encode()
         return hmac.digest(self.audit_key, label + data, "sha256")
@@ -146,7 +160,7 @@ class RecoveryMixin:
         with self.connect() as c:
             row = self._self_account(c, user)
         try:
-            smtp_settings()
+            self._smtp()
             configured = True
         except RecoveryUnavailable:
             configured = False
@@ -157,7 +171,7 @@ class RecoveryMixin:
         now = time.time()
         old = c.execute(
             "SELECT sent_at FROM recovery_challenges WHERE user_id=? AND purpose=?",
-            (uid, purpose),
+            (uid, _slot(purpose)),
         ).fetchone()
         if old and now < old["sent_at"] + RESEND_INTERVAL:
             return None
@@ -167,13 +181,13 @@ class RecoveryMixin:
         c.execute(
             """INSERT OR REPLACE INTO recovery_challenges
                (user_id,purpose,email_tag,nonce,code_tag,sent_at) VALUES(?,?,?,?,?,?)""",
-            (uid, purpose, self._email_tag(email), nonce, tag, now),
+            (uid, _slot(purpose), self._email_tag(email), nonce, tag, now),
         )
         return nonce, code
 
     def _consume(self, c, uid, purpose, email, code):
         row = c.execute(
-            "SELECT * FROM recovery_challenges WHERE user_id=? AND purpose=?", (uid, purpose)
+            "SELECT * FROM recovery_challenges WHERE user_id=? AND purpose=?", (uid, _slot(purpose))
         ).fetchone()
         if (not row or row["attempts"] >= MAX_ATTEMPTS
                 or time.time() >= row["sent_at"] + TTL):
@@ -189,7 +203,7 @@ class RecoveryMixin:
         # The caller commits this write before reporting an invalid code.
         c.execute(
             "UPDATE recovery_challenges SET attempts=attempts+1 WHERE user_id=? AND purpose=?",
-            (uid, purpose),
+            (uid, _slot(purpose)),
         )
         return False
 
@@ -199,7 +213,7 @@ class RecoveryMixin:
             if not c.execute(
                 """SELECT 1 FROM recovery_challenges WHERE user_id=? AND purpose=? AND nonce=?
                    AND attempts<? AND sent_at>?""",
-                (uid, purpose, nonce, MAX_ATTEMPTS, time.time() - TTL),
+                (uid, _slot(purpose), nonce, MAX_ATTEMPTS, time.time() - TTL),
             ).fetchone():
                 return False
         try:
@@ -211,7 +225,7 @@ class RecoveryMixin:
                 c.execute(
                     """UPDATE recovery_challenges SET attempts=?
                        WHERE user_id=? AND purpose=? AND nonce=?""",
-                    (MAX_ATTEMPTS, uid, purpose, nonce),
+                    (MAX_ATTEMPTS, uid, _slot(purpose), nonce),
                 )
             self.audit(uid, f"recovery_{purpose}_send", outcome="failed")
             return False
@@ -219,7 +233,7 @@ class RecoveryMixin:
         return True
 
     def bind_email_start(self, user, email, current_password):
-        settings = smtp_settings()
+        settings = self._smtp()
         email = _address(email)
         with self.connect() as c:
             previous = self._self_account(c, user)
@@ -243,7 +257,7 @@ class RecoveryMixin:
         return {"ok": True}
 
     def bind_email_confirm(self, user, email, code):
-        smtp_settings()
+        self._smtp()
         email = _address(email)
         tag = self._email_tag(email)
         with self.connect() as c:
@@ -278,7 +292,7 @@ class RecoveryMixin:
         ).fetchone()
 
     def password_reset_start(self, username, email):
-        settings = smtp_settings()
+        settings = self._smtp()
         email = _address(email)
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -289,13 +303,46 @@ class RecoveryMixin:
             _MAILER.submit(self._deliver, settings, email, row["id"], "reset", challenge)
         return {"ok": True}
 
-    def password_reset_finish(self, username, email, code, password):
-        smtp_settings()
+    def _bound_account(self, c, user, email):
+        row = self._self_account(c, user)
+        if not row["password"] or not row["masked"]:
+            raise ValueError("请先验证并绑定本账号的邮箱")
+        verified = self._verified_user(c, row["username"], email)
+        if not verified or verified["id"] != row["id"]:
+            raise ValueError("输入的邮箱与本账号绑定的邮箱不一致")
+        return row
+
+    def password_change_start(self, user, email):
+        settings = self._smtp()
         email = _address(email)
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            row = self._verified_user(c, username, email)
-            valid = row and self._consume(c, row["id"], "reset", email, code)
+            uid = self._bound_account(c, user, email)["id"]
+            challenge = self._reserve_code(c, uid, "change", email)
+        if not challenge:
+            raise ValueError("请在上次申请修改或找回密码验证码 60 秒后重试")
+        if not self._deliver(settings, email, uid, "change", challenge):
+            raise ValueError("验证码发送失败，请稍后重试或联系管理员核对发信设置")
+        return {"ok": True}
+
+    def password_change_finish(self, user, email, code, password):
+        return self._finish_password(email, code, password, user=user)
+
+    def password_reset_finish(self, username, email, code, password):
+        return self._finish_password(email, code, password, username=username)
+
+    def _finish_password(self, email, code, password, *, user=None, username=None):
+        self._smtp()
+        email = _address(email)
+        purpose = "change" if user is not None else "reset"
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if user is not None:
+                row = self._bound_account(c, user, email)
+                username = row["username"]
+            else:
+                row = self._verified_user(c, username, email)
+            valid = row and self._consume(c, row["id"], purpose, email, code)
             if valid:
                 if password == username.strip():
                     raise ValueError("密码不能与登录名相同")
@@ -307,5 +354,5 @@ class RecoveryMixin:
                 c.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
         if not valid:
             raise ValueError(_INVALID)
-        self.audit(row["id"], "recovery_reset")
+        self.audit(row["id"], f"recovery_{purpose}")
         return {"ok": True}

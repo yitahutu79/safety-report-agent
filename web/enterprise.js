@@ -499,7 +499,7 @@ async function connect() {
     ];
   if (state.status.realm === "commercial")
     nav.splice(nav.indexOf("messages"), 0, "billing");
-  if (state.status.billing_only) nav = ["billing"];
+  if (state.status.billing_only) nav = ["billing", "settings"];
   $("nav").innerHTML = nav
     .map(
       (k) =>
@@ -1032,6 +1032,8 @@ const views = {
       login:"账号登录", platform_login:"工作台登录", login_denied:"登录失败", logout:"退出登录", owner_setup:"首次设置",
       login_rate_limit:"登录限流", rate_limit:"请求限流", original_rate_limit:"原件访问限流", account_update:"修改账号",
       employee_archive:"离职归档", employee_offboard:"离职回收", password_reset:"设置密码", user_create:"创建账号",
+      recovery_change_send:"发送邮箱改密验证码", recovery_change:"通过邮箱修改密码",
+      qq_sender_configure:"设置 QQ 发件邮箱", qq_sender_remove:"停用 QQ 发件邮箱",
       recovery_bind_send:"发送邮箱绑定验证码", recovery_bind:"验证并绑定邮箱",
       recovery_reset_send:"发送找回密码验证码", recovery_reset:"通过邮箱重设密码", recovery_unavailable:"邮箱验证服务不可用",
       role_change:"调整角色", grant:"文件授权", batch_grant:"批量授权", view_grants:"查看授权", customer_register:"客户注册",
@@ -1132,7 +1134,8 @@ const views = {
   async settings(el) {
     const account = state.user;
     const recovery = api("/api/recovery/info").catch(() => null);
-    const keys = await api("/api/api-keys").catch(() => null);
+    const sender = account.role === "superadmin" ? api("/api/recovery/sender").catch(() => null) : null;
+    const keys = state.status.billing_only ? [] : await api("/api/api-keys").catch(() => null);
     if (state.page !== "settings" || account !== state.user) return;
     el.innerHTML = `<section id="account-security" class="panel">
         <h2>登录与找回密码</h2>
@@ -1141,7 +1144,8 @@ const views = {
           ${action("self-password", account.username ? "修改密码" : "设置登录名和密码", "", "primary")}</div>
         <div class="account-setting"><div><strong>验证邮箱</strong>
           <p class="hint" id="recovery-info" role="status">正在读取绑定状态…</p></div>
-          <span id="email-action"></span></div>
+          <span id="email-action" class="account-actions"></span></div>
+        ${sender ? '<div class="account-setting" id="sender-settings"><div><strong>验证码发件邮箱</strong><p class="hint" role="status">正在读取发信配置…</p></div><span class="account-actions"></span></div>' : ""}
       </section>${state.user.role === "superadmin" ? `<section class="panel"><h2>独立内网模型</h2><p>仅允许本机或固定内网 IP，不继承报告 Demo 的云模型配置。</p><div class="form-actions">${action("local-model", "配置本地或公司模型")}</div></section>` : ""}<section class="panel"><h2>API 凭据</h2><p>API 密钥只在创建时显示一次。请按需授权并设置到期时间。</p>${window.ANSHE_EMBEDDED && state.user.role === "customer" ? `<p>客户 API 根地址 <code>${esc(location.origin)}/commercial/v1</code></p>
         <details><summary>调用示例与订阅限制</summary>
           <p>使用上面的根地址，追加 <code>/api/me</code> 查看账号，或对 <code>/api/search</code> 提交检索词。仅能查询本账号获授权的公开资料，问答和原件下载需要有效订阅。密钥过期或撤销后，请在这里重新创建。</p>
@@ -1153,6 +1157,7 @@ const views = {
           `<tr><td>${esc(k.label)}</td><td>${esc(k.scopes)}</td><td>${esc(date(k.expires))}</td><td>${k.disabled ? "已撤销" : "有效"}</td><td>${k.disabled ? "" : action("revoke-key", "撤销", k.id)}</td></tr>`,
       ),
     )}${state.status.realm === "commercial" ? `<section class="panel"><h2>企业多账号</h2><div class="form-actions">${action("new-org", "创建企业空间")}${action("member", "添加成员")}</div><div id="organizations"></div></section>` : ""}`;
+    if (state.status.billing_only) el.replaceChildren($("#account-security"));
     const info = $("#recovery-info");
     recovery.then(result => {
       if (!info.isConnected || account !== state.user) return;
@@ -1164,11 +1169,29 @@ const views = {
       $("#account-security [data-action=self-password]").textContent =
         has_password ? "修改密码" : "设置登录名和密码";
       const note = email_masked ? "已验证 " + email_masked + "。" : "尚未绑定。";
-      if (!configured) info.textContent = note + "邮件服务尚未启用，请联系管理员配置 SMTP。";
+      if (!configured) info.textContent = note + (sender ? "请先在下方启用发件邮箱，再绑定自己的收件邮箱。" : "邮件服务尚未启用，请联系管理员。");
       else if (!has_password) info.textContent = "请先设置登录名和密码，重新登录后再绑定邮箱。";
       else {
-        info.textContent = note + "忘记密码时，可通过此邮箱接收验证码。";
-        $("#email-action").innerHTML = action("bind-email", email_masked ? "更换邮箱" : "绑定邮箱", email_masked);
+        info.textContent = note + (email_masked ? "可用验证码修改或找回密码。" : "绑定后可用验证码修改或找回密码。");
+        $("#email-action").innerHTML = (email_masked ? action("email-password", "用邮箱验证码改密", email_masked, "primary") : "") +
+          action("bind-email", email_masked ? "更换邮箱" : "绑定邮箱", email_masked);
+      }
+    });
+    if (sender) Promise.all([sender, recovery]).then(([config, accountInfo]) => {
+      if (!info.isConnected || account !== state.user) return;
+      const notice = $("#sender-settings .hint");
+      const buttons = $("#sender-settings .account-actions");
+      const scope = isInternal() ? "企业内部账号" : "订阅账号";
+      if (!config) notice.textContent = "发信设置暂时不可用，请刷新重试。";
+      else if (config.mode === "environment") notice.textContent = "由服务器配置发信。如需变更，请联系部署管理员。";
+      else if (!accountInfo?.has_password) notice.textContent = "先设置主管理员登录密码，重新登录后即可设置发信。";
+      else if (!window.isSecureContext) notice.textContent = "请使用 HTTPS 或本机工作台设置发信。";
+      else {
+        const enabled = config.mode === "qq";
+        notice.textContent = config.mode === "error" ? "暂时无法读取发信配置，请核对服务器设置。" :
+          (enabled ? config.masked + " 已启用。" : "尚未启用。") + "为本工作台的" + scope + "发送验证码。";
+        buttons.innerHTML = action("qq-sender", enabled ? "更换发件邮箱" : "设置 QQ 发件邮箱") +
+          (enabled ? action("qq-sender", "停用", "remove") : "");
       }
     });
     if ($("#organizations")) {
@@ -1943,7 +1966,9 @@ const actions = {
   },
   "reset-password": (id) => passwordForm(id),
   "self-password": () => passwordForm(state.user.id),
-  "bind-email": (masked) => bindEmailForm(masked),
+  "bind-email": (masked) => emailVerificationForm(masked, false),
+  "email-password": (masked) => emailVerificationForm(masked, true),
+  "qq-sender": operation => qqSenderForm(operation === "remove"),
   role: (id) => {
     const current = state.users.find(u => u.id === id);
     const roles =
@@ -2294,92 +2319,171 @@ async function passwordForm(id) {
       if (hasPassword) payload.current_password = f.get("current_password");
       await api("/api/password", payload);
       if (!self) return;
-      state.token = "";
-      state.user = null;
-      state.selected.clear();
-      clearTimeout(state.poll);
-      $("#content").replaceChildren();
-      $("#app").hidden = true;
-      $("#login-view").hidden = false;
-      if (window.ANSHE_EMBEDDED) {
-        window.parent.postMessage({type:"anshe-password-updated", username}, location.origin);
-      } else {
-        const login = $("#login-form");
-        window.showPasswordUpdated(login, login.elements.username, username);
-        login.elements.password.focus();
-      }
+      passwordUpdated(username);
     },
   );
   $("#detail-form").classList.add("account-form");
   $("#detail-form [name=" + (hasPassword ? "current_password" : "username") + "]").focus();
 }
 
-function bindEmailForm(masked) {
-  modal(masked ? "更换验证邮箱" : "绑定验证邮箱", `
-    <form id="bind-email-form" class="account-form">
-      <p>${masked ? "当前邮箱为 " + esc(masked) + "。验证新邮箱后，原邮箱将失效。" : "验证后可在登录页使用邮箱找回密码。"}</p>
-      ${label(masked ? "新邮箱" : "邮箱地址", input("email", "email", "", 'required autocomplete="email" maxlength="254"'))}
-      ${label("当前登录密码", input("current_password", "password", "", 'autocomplete="current-password" required'))}
-      <label for="bind-email-code">邮箱验证码</label>
+function passwordUpdated(username) {
+  state.token = "";
+  state.user = null;
+  state.selected.clear();
+  clearTimeout(state.poll);
+  $("#content").replaceChildren();
+  $("#app").hidden = true;
+  $("#login-view").hidden = false;
+  if (window.ANSHE_EMBEDDED) {
+    window.parent.postMessage({type:"anshe-password-updated", username}, location.origin);
+  } else {
+    const login = $("#login-form");
+    window.showPasswordUpdated(login, login.elements.username, username);
+    login.elements.password.focus();
+  }
+}
+
+function qqSenderForm(remove) {
+  const scope = isInternal() ? "企业内部账号" : "订阅账号";
+  if (!window.isSecureContext) throw Error("请使用 HTTPS 或本机工作台设置发信。");
+  const title = remove ? "停用 QQ 发件邮箱" : "设置 QQ 发件邮箱";
+  const help = remove
+    ? `<p>停用后，本工作台的${scope}将无法接收验证码。已绑定的邮箱会保留，用户仍可使用当前密码改密。</p>`
+    : `<p>仅为本工作台的${scope}发信。会先向发件邮箱本身发送测试信，投递请求成功后加密保存授权码。</p>
+       ${label("QQ 发件邮箱", input("email", "email", "", 'placeholder="邮箱地址，以 @qq.com 结尾" required autocomplete="off" maxlength="254"'))}
+       ${label("QQ 邮箱 SMTP 授权码", input("authorization", "password", "", 'placeholder="请输入专用授权码" autocomplete="off" required maxlength="64"'))}
+       <p class="hint">在 <a href="https://mail.qq.com/" target="_blank" rel="noopener noreferrer">QQ 邮箱 ↗</a> 的设置中开启 SMTP 并生成授权码。请勿填写 QQ 登录密码。建议使用专用发件邮箱。</p>`;
+  modal(title, `<form id="qq-sender-form" class="account-form" autocomplete="off">
+      ${help}
+      ${label("当前工作台管理员密码", input("current_password", "password", "", 'required autocomplete="current-password" maxlength="256"'))}
+      <p role="status" class="verification-error"></p>
+      <div class="form-actions"><button type="submit" class="primary">${remove ? "确认停用" : "发送测试信并启用"}</button>${action("close", "取消")}</div>
+    </form>`);
+  const form = $("#qq-sender-form");
+  const submit = form.querySelector("button.primary");
+  const error = form.querySelector('[role="status"]');
+  const original = submit.textContent;
+  form.querySelector("input").focus();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (submit.disabled) return;
+    const payload = Object.fromEntries(new FormData(form));
+    submit.disabled = true;
+    submit.textContent = remove ? "正在停用…" : "正在测试发信…";
+    error.textContent = "";
+    try {
+      await api("/api/recovery/sender", {...payload, operation: remove ? "remove" : "configure"});
+      form.reset();
+      if (form.isConnected) $("#detail").close();
+      if (state.page === "settings" && state.user) {
+        await render();
+        message(remove ? "QQ 发信已停用。" : "QQ 已接受测试信。请检查收件箱，再绑定自己的验证邮箱。");
+      }
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      form.elements.current_password.value = "";
+      if (!remove) form.elements.authorization.value = "";
+      submit.disabled = false;
+      submit.textContent = original;
+    }
+  };
+}
+
+function emailVerificationForm(masked, change) {
+  const owner = state.user;
+  const title = change ? "用邮箱验证码改密" : masked ? "更换验证邮箱" : "绑定验证邮箱";
+  const intro = change ? "请填写已验证的邮箱 " + esc(masked) + "，无需旧密码。" :
+    masked ? "当前邮箱为 " + esc(masked) + "。验证新邮箱后，原邮箱将失效。" : "验证后可在本页用邮箱改密，或在登录页找回密码。";
+  const purpose = change ? "change" : "bind";
+  const id = purpose + "-email";
+  const pw = 'required minlength="6" maxlength="256" autocomplete="new-password"';
+  modal(title, `<form id="${id}-form" class="account-form">
+      <p>${intro}</p>
+      ${label(change ? "已绑定的邮箱" : masked ? "新邮箱" : "邮箱地址", input("email", "email", "", 'required autocomplete="email" maxlength="254"'))}
+      ${change ? "" : label("当前登录密码", input("current_password", "password", "", 'autocomplete="current-password" required'))}
+      <label for="${id}-code">邮箱验证码</label>
       <div class="verification-row">
-        <input name="code" id="bind-email-code" maxlength="8" pattern="[0-9]{8}" inputmode="numeric" autocomplete="one-time-code" placeholder="8 位数字" required>
-        <button type="button" id="bind-email-send">获取验证码</button>
+        <input name="code" id="${id}-code" maxlength="8" pattern="[0-9]{8}" inputmode="numeric" autocomplete="one-time-code" placeholder="8 位数字" required>
+        <button type="button" id="${id}-send">获取验证码</button>
       </div>
       <p class="hint">验证码 10 分钟内有效，仅可使用一次。</p>
-      <p id="bind-email-message" role="status"></p>
-      <div class="form-actions"><button id="bind-email-submit" class="primary">验证并保存</button>${action("close", "取消")}</div>
+      <p id="${id}-message" class="email-feedback" role="status"></p>
+      ${change ? '<div class="password-pair">' +
+        label("新密码（至少 6 位）", input("password", "password", "", pw)) +
+        label("确认新密码", input("confirm", "password", "", pw)) +
+        '</div><p class="hint">请先保存报告。改密后所有设备都需要重新登录。</p>' : ""}
+      <div class="form-actions"><button id="${id}-submit" class="primary">${change ? "确认修改密码" : "验证并保存"}</button>${action("close", "取消")}</div>
     </form>`);
-  const form = $("#bind-email-form");
+  const form = $("#" + id + "-form");
   const fields = form.elements;
-  const feedback = $("#bind-email-message");
-  const submit = $("#bind-email-submit");
-  const send = $("#bind-email-send");
+  const feedback = $("#" + id + "-message");
+  const submit = $("#" + id + "-submit");
+  const send = $("#" + id + "-send");
+  const current = fields.current_password;
   const tell = (text, error = false) => {
     feedback.classList.toggle("verification-error", error);
     feedback.textContent = text;
   };
+  function requirePassword(required) {
+    if (!current) return;
+    current.closest("label").hidden = !required;
+    current.required = required;
+  }
   fields.email.focus();
   fields.email.oninput = () => {
     fields.code.value = "";
-    fields.current_password.closest("label").hidden = false;
-    fields.current_password.required = true;
+    requirePassword(true);
     tell("");
   };
   window.setupCodeSender(send, async () => {
     if (submit.disabled) return false;
-    fields.current_password.closest("label").hidden = false;
-    fields.current_password.required = true;
-    if (!fields.email.reportValidity() || !fields.current_password.reportValidity()) return false;
+    requirePassword(true);
+    if (!fields.email.reportValidity() || (current && !current.reportValidity())) return false;
     tell("");
-    submit.disabled = fields.email.readOnly = fields.current_password.readOnly = true;
+    submit.disabled = fields.email.readOnly = true;
+    if (current) current.readOnly = true;
     try {
-      await api("/api/recovery/bind-request", {
-        email: fields.email.value.trim(), current_password: fields.current_password.value,
+      await api("/api/recovery/" + purpose + "-request", {
+        email: fields.email.value.trim(), ...(current ? {current_password: current.value} : {}),
       });
-      fields.current_password.required = false;
-      fields.current_password.closest("label").hidden = true;
+      requirePassword(false);
       fields.code.value = "";
-      tell("验证码已发送。请查看新邮箱，必要时检查垃圾邮件。");
+      tell("验证码已发送。请查看收件箱，必要时检查垃圾邮件。");
       if (form.isConnected) fields.code.focus();
       return true;
     } finally {
-      fields.current_password.value = "";
-      submit.disabled = fields.email.readOnly = fields.current_password.readOnly = false;
+      if (current) {
+        current.value = "";
+        current.readOnly = false;
+      }
+      submit.disabled = fields.email.readOnly = false;
     }
   }, error => tell(error.message, true));
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;
+    if (change && fields.password.value !== fields.confirm.value) {
+      tell("两次输入的新密码不一致，请重新确认。", true);
+      fields.confirm.focus();
+      return;
+    }
     submit.disabled = true;
     tell("");
     try {
-      await api("/api/recovery/bind-confirm", {
+      await api("/api/recovery/" + purpose + "-confirm", {
         email: fields.email.value.trim(), code: fields.code.value,
+        ...(change ? {password: fields.password.value} : {}),
       });
-      if (!form.isConnected || !$("#detail").open) return;
-      $("#detail").close();
+      form.reset();
+      if (form.isConnected) $("#detail").close();
+      if (change) {
+        if (state.user?.id === owner.id) passwordUpdated(owner.username);
+        return;
+      }
+      if (state.page !== "settings" || !state.user) return;
       await render();
-      message(masked ? "已更换验证邮箱。" : "邮箱已验证，可用于找回密码。");
+      message(masked ? "已更换验证邮箱。" : "邮箱已验证，可用于修改或找回密码。");
     } catch (err) {
       tell(err.message, true);
       fields.code.focus();

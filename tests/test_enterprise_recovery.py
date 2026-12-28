@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import MagicMock
+from urllib.error import HTTPError
 
 import pytest
 
@@ -110,6 +111,140 @@ def test_verified_binding_and_reset_revoke_sessions_without_storing_secrets(acco
     assert s.auth(s.login(LOGIN, NEW)["token"])["id"] == user["id"]
     assert NEW.encode() not in s.db.read_bytes()
     assert s.verify_audit(user)["valid"]
+
+
+@pytest.mark.parametrize("realm", ["internal", "commercial"])
+def test_signed_in_email_change_http_keeps_identity_and_revokes_sessions(tmp_path, outbox, realm, monkeypatch):
+    from test_enterprise_extended import endpoint
+
+    s, owner = make_store(tmp_path, realm)
+    name = "member"
+    if realm == "commercial":
+        monkeypatch.setenv("ANSHE_CUSTOMER_REGISTRATION", "1")
+        s.register_customer({"username": name, "password": PASSWORD})
+    else:
+        s.create_user(owner, name=name, role="employee", username=name, password=PASSWORD)
+    sessions = [s.login(name, PASSWORD)["token"] for _ in range(2)]
+    user = s.auth(sessions[0])
+    bind((s, user), outbox)
+    before = s.recovery_info(user)
+    with endpoint(s) as request:
+        with pytest.raises(HTTPError) as invalid:
+            request("/api/recovery/change-request", sessions[0], {"email": EMAIL, "user_id": owner["id"]})
+        assert invalid.value.code == 400
+        assert request("/api/recovery/change-request", sessions[0], {"email": EMAIL.upper()})["ok"]
+        recipient, domain, purpose, code = outbox[-1]
+        assert (recipient, domain, purpose) == (EMAIL, realm, "change")
+        assert re.fullmatch("[0-9]{8}", code)
+        result = request("/api/recovery/change-confirm", sessions[0],
+                         {"email": EMAIL, "code": code, "password": NEW})
+        assert result["ok"]
+    for token in sessions:
+        with pytest.raises(Forbidden):
+            s.auth(token)
+    with pytest.raises(Forbidden):
+        s.login(name, PASSWORD)
+    current = s.auth(s.login(name, NEW)["token"])
+    assert current["id"] == user["id"] and current["username"] == name
+    assert s.recovery_info(current) == before
+    with pytest.raises(ValueError):
+        s.password_change_finish(current, EMAIL, code, "another-password")
+
+
+def test_email_change_requires_own_verified_address_and_interactive_session(account, outbox, monkeypatch):
+    from test_enterprise_extended import endpoint
+
+    s, user = account
+    with pytest.raises((ValueError, Forbidden)):
+        s.password_change_start(user, EMAIL)
+    assert not outbox
+    bind(account, outbox)
+    with pytest.raises((ValueError, Forbidden)):
+        s.password_change_start(user, "other@example.test")
+    api_key = s.create_api_key(user, "service", ["manage"], time.time() + 3600)["token"]
+    with endpoint(s) as request:
+        with pytest.raises(HTTPError) as denied:
+            request("/api/recovery/change-request", api_key, {"email": EMAIL})
+        assert denied.value.code == 403
+        assert len(outbox) == 1
+        s.password_change_start(user, EMAIL)
+        code = outbox[-1][-1]
+        with pytest.raises(HTTPError) as denied:
+            request("/api/recovery/change-confirm", api_key, {"email": EMAIL, "code": code, "password": NEW})
+        assert denied.value.code == 403
+    with pytest.raises((ValueError, Forbidden)):
+        s.password_change_finish(user, "other@example.test", code, NEW)
+    monkeypatch.delenv("ANSHE_SMTP_HOST")
+    with pytest.raises(recovery.RecoveryUnavailable):
+        s.password_change_start(user, EMAIL)
+    with pytest.raises(recovery.RecoveryUnavailable):
+        s.password_change_finish(user, EMAIL, code, NEW)
+    assert len(outbox) == 2
+    assert s.login(LOGIN, PASSWORD)["token"]
+
+
+def test_email_change_codes_cannot_bind_or_reset_and_vice_versa(account, outbox, monkeypatch):
+    s, user = account
+    now = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    numbers = iter(range(1, 10))
+    monkeypatch.setattr(recovery.secrets, "randbelow", lambda _: next(numbers))
+    bind(account, outbox)
+    s.bind_email_start(user, EMAIL, PASSWORD)
+    with pytest.raises(ValueError):
+        s.password_change_finish(user, EMAIL, outbox[-1][-1], NEW)
+    s.password_reset_start(LOGIN, EMAIL)
+    assert outbox[-1][2] == "reset"
+    with pytest.raises(ValueError):
+        s.password_change_start(user, EMAIL)
+    with pytest.raises(ValueError):
+        s.password_change_finish(user, EMAIL, outbox[-1][-1], NEW)
+    now[0] += recovery.RESEND_INTERVAL
+    s.password_change_start(user, EMAIL)
+    code = outbox[-1][-1]
+    count = len(outbox)
+    s.password_reset_start(LOGIN, EMAIL)
+    assert len(outbox) == count
+    with pytest.raises(ValueError):
+        s.bind_email_confirm(user, EMAIL, code)
+    with pytest.raises(ValueError):
+        s.password_reset_finish(LOGIN, EMAIL, code, NEW)
+    assert s.login(LOGIN, PASSWORD)["token"]
+    assert s.password_change_finish(user, EMAIL, code, NEW)["ok"]
+
+
+def test_email_change_resend_expiry_and_new_password_validation(account, outbox, monkeypatch):
+    s, user = account
+    now = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    numbers = iter(range(1, 10))
+    monkeypatch.setattr(recovery.secrets, "randbelow", lambda _: next(numbers))
+    bind(account, outbox)
+    s.password_change_start(user, EMAIL)
+    original = outbox[-1][-1]
+    with pytest.raises(ValueError):
+        s.password_change_start(user, EMAIL)
+    assert len(outbox) == 2
+    now[0] += recovery.RESEND_INTERVAL
+    s.password_change_start(user, EMAIL)
+    with pytest.raises(ValueError):
+        s.password_change_finish(user, EMAIL, original, NEW)
+    now[0] += recovery.TTL
+    with pytest.raises(ValueError):
+        s.password_change_finish(user, EMAIL, outbox[-1][-1], NEW)
+    s.password_change_start(user, EMAIL)
+    for _ in range(recovery.MAX_ATTEMPTS):
+        with pytest.raises(ValueError):
+            s.password_change_finish(user, EMAIL, "00000000", NEW)
+    with pytest.raises(ValueError):
+        s.password_change_finish(user, EMAIL, outbox[-1][-1], NEW)
+    now[0] += recovery.RESEND_INTERVAL
+    s.password_change_start(user, EMAIL)
+    code = outbox[-1][-1]
+    for invalid in (LOGIN, "12345", " " * 6, "X" * 257):
+        with pytest.raises(ValueError):
+            s.password_change_finish(user, EMAIL, code, invalid)
+    assert s.password_change_finish(user, EMAIL, code, NEW)["ok"]
 
 
 def test_code_replacement_attempts_expiry_and_email_change(account, outbox, monkeypatch):

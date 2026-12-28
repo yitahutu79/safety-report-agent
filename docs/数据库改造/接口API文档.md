@@ -54,7 +54,7 @@
 | /api/login-options | GET | 当前入口是否开放自助注册，返回 registration_enabled |
 | /api/register | POST | 商用客户注册，字段及状态码见客户注册小节 |
 | /api/login、/api/logout、/api/me | POST/POST/GET | username/password；撤销会话；本人信息 |
-| /api/password、/api/model | POST、GET/POST | 本人改密需提供当前密码，首次设置和管理员代设参见本文末节。主账户可配置独立内网模型 |
+| /api/password、/api/model | POST、GET/POST | 此密码接口用于凭当前密码改密、首次设置和管理员代设。邮箱改密使用本文末节的独立接口。主账户可配置独立内网模型 |
 | /api/status | GET | 当前realm、适配器状态、模型/支付配置状态 |
 | /api/documents、/api/categories | GET、GET/POST | 筛选q/department/status/classification/category_id；分类 name/parent_id/category_id。主管理员新建时省略 category_id，修改时传入原 ID。修改时省略 parent_id 保持上级，空字符串移到根目录 |
 | /api/category-delete | POST | 主管理员传 category_id 删除空分类。子分类、文档、套餐、有效订阅及待付款或待核账订单仍引用该分类时拒绝删除 |
@@ -241,15 +241,21 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask "有
 
 ## 本人改密和邮箱找回
 
-以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。商用 API 密钥无权调用这些账号接口。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。
+以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。API 密钥无权调用这些账号接口。发件配置、绑定和邮箱改密均使用当前会话所属的账号域。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。
 
 | 方法与路径 | 请求字段及返回 |
 | --- | --- |
 | GET /workspace/library/api/recovery/info | 返回 configured、email_masked 和 has_password。configured 表示配置齐全，送达须另验。 |
 | POST /workspace/library/api/password | 本人提交 username、current_password、password。凭证首次设置无旧密码。管理员重设其他授权账号时指定 user_id。成功返回 ok 和 login_required。 |
+| GET /workspace/library/api/recovery/sender | 仅本域主管理员。返回 `mode` 和脱敏地址 `masked`。模式为 `environment`（由环境变量管理）、`qq`（本域 QQ 发件邮箱）、`none`（未配置）或 `error`（读取失败）。 |
+| POST /workspace/library/api/recovery/sender | 仅本域主管理员。提交 `operation=configure`、`email`、`authorization`、`current_password`。固定向指定的 QQ 发件邮箱本身发送测试信。投递请求获接受后加密保存，返回 `ok`。停用仅提交 `operation=remove` 和 `current_password`，保留用户验证邮箱。服务器 SMTP 配置优先，不能在页面覆盖。 |
 | POST /workspace/library/api/recovery/bind-request | 提交 email 和 current_password。校验本人密码后发送绑定码。 |
 | POST /workspace/library/api/recovery/bind-confirm | 提交 email 和 code。成功后返回 ok，绑定或更换本人邮箱。 |
+| POST /workspace/library/api/recovery/change-request | 本人登录后仅提交 `email`，必须匹配本账号已验证的完整地址。申请修改登录密码验证码，成功返回 `ok`。 |
+| POST /workspace/library/api/recovery/change-confirm | 仅提交 `email`、`code`、`password`。无需当前密码，不接受指定登录名或用户编号。新密码 6 至 256 位，不能全为空白或与登录名相同。成功返回 `ok`，登录名与绑定邮箱保留，同一账号全部旧登录会话失效。 |
 | POST /api/recovery/request?realm=internal | 无需登录。提交 realm、username、email。订阅账号将查询参数与正文的 realm 同时改为 commercial。服务可用时，对格式正确的申请统一返回 ok，账号匹配后异步投递。 |
 | POST /api/recovery/reset?realm=internal | 提交 realm、username、email、code、password。域选择规则同上。重置成功返回 ok，随后需要重新登录。 |
 
-独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。参数有误或验证码失效返回 400，身份校验失败返回 401 或 403，请求过频可返回 429，未配置发信服务返回 503。错误说明在 error 字段。验证码、密码和授权码不得记入客户端日志。
+独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。验证码 10 分钟内有效，只能使用一次。邮箱改密与登录页找回共用同一账号的 60 秒发送间隔，重新申请后仅最新验证码可用。绑定邮箱、登录后修改密码、登录页找回密码的验证码不能互换。改密或找回成功后，客户端须重新登录。
+
+参数有误或验证码失效返回 400，身份校验失败返回 401 或 403，请求过频可返回 429，未配置发信服务返回 503。错误说明在 error 字段。验证码、密码和授权码不得记入客户端日志。

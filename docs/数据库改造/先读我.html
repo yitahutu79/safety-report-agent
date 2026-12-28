@@ -8,12 +8,13 @@ header{padding:40px max(24px,calc((100vw - 1260px)/2));background:#142c43;color:
 article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px;border:1px solid #d9e1e8;border-radius:10px;scroll-margin-top:16px}section>h1{font-size:28px;border-bottom:1px solid #d9e1e8;padding-bottom:18px}img{display:block;max-width:100%;height:auto;border:1px solid #d9e1e8;border-radius:6px;margin:24px 0}pre{padding:18px;background:#eef3f6;overflow:auto;font-size:13px}code{overflow-wrap:anywhere}p code,li code{background:#eef3f6;padding:2px 4px;border-radius:3px}table{border-collapse:collapse;min-width:600px;width:100%;font-size:14px}td,th{padding:10px 12px;border:1px solid #ccd7e0;vertical-align:top;text-align:left}th{background:#eaf0f4}.table-wrap{overflow:auto;margin:20px 0}.tag{display:inline-block;font-size:13px;background:#dbe9f4;color:#183e5d;padding:3px 10px;border-radius:4px}button{border:1px solid #dbe7f0;padding:9px 14px;background:#fff;color:#17283b;border-radius:5px;cursor:pointer;font:inherit}footer{padding:12px 24px 40px;text-align:center;color:#4a6072}
 @media(max-width:760px){.layout{display:block;padding:16px}nav{position:static;max-height:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:20px}nav a{margin:0}section{padding:18px}header{padding:24px}section>h1{font-size:24px}}
 @media print{body{background:white;font-size:11pt}header{background:white;color:#17283b;padding:0}header p{color:#17283b}header button,nav{display:none}.layout{display:block;padding:0}section{padding:0;border:0;page-break-before:always}img{max-height:24cm;object-fit:contain}pre{white-space:pre-wrap}table{min-width:0;font-size:9pt}.table-wrap{overflow:visible}}
-</style></head><body><header><span class="tag">本机开发测试版 · 2026-12-26</span>
+</style></head><body><header><span class="tag">本机开发测试版 · 2026-12-28</span>
 <h1>安设智编 · 使用、技术与验收说明</h1><p>本包供开发协作、演示和样本验证。报告、知识与账号使用 8765 综合入口，内外库按各自账号和存储运行。截图供操作对照。</p>
 <button type="button" onclick="window.print()">打印 / 另存为PDF</button></header>
 <div class="layout"><nav aria-label="说明目录"><a href="#deliverables">七项交付物</a><a href="#password-recovery">登录、改密与找回</a><a href="#public-dec26">公网实测与待验</a><a href="#files-dec26">七类文件本机验收</a><a href="#answers-dec26">问答复测记录</a><a href="#feeds-dec26">法规日更记录</a><a href="#billing-dec26">订阅计费复测</a><a href="#realm-summary">独立部署双库概览</a><a href="#use">操作与截图</a><a href="#platform">综合平台说明</a><a href="#acceptance">整体验收与签字</a><a href="#scope">需求实施对照</a><a href="#architecture">系统架构图</a><a href="#database">数据库设计与技术</a><a href="#isolation">双库隔离</a><a href="#deploy">部署手册</a><a href="#environment">环境配置</a><a href="#api">接口 API</a><a href="#tests">功能测试记录</a><a href="#security">安全测试记录</a></nav><article><section id="deliverables"><h1 id="deliverables-开发交付物清单">开发交付物清单</h1>
 <p><strong>第一次使用</strong>　请先看<a href="#password-recovery">登录、修改密码和邮箱找回</a>。使用公网测试站可直接在浏览器登录，安装本地版需单独创建账号。</p>
 <p>首次查看建议先读<a href="#public-dec26">12 月 26 日公网功能验收记录</a>，其中区分了公开测试站、独立临时库和本机复测。</p>
+<p>专业验收请看<a href="专业问答与报告质量验收方法.md">专业问答与报告质量验收方法</a>。含项目数据的评分表由项目组单独保管。</p>
 <p>新功能的操作步骤见<a href="#use">操作手册</a>，可查阅待审法规筛选、批量视频、分类管理、综合总结与九章预案的流程。复测范围和局限见<a href="#tests">功能测试报告</a>。</p>
 <p>本包为安设智编综合平台的开发测试交付。解压后打开「先读我.html」。下表按《数据库需求清单》第九节列出交付文件。</p>
 <div class="table-wrap"><table>
@@ -73,7 +74,25 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li>将复测证据填入<a href="#acceptance">整体验收与签字记录</a>。最终签字使用双方确认的服务器、代表样本、测试账号和支付环境。</li>
 </ol>
 <p>上述命令对应离线向量测试版。精简源码版请替换为随包校验文件名。离线向量版随包提供中文向量模型，需保留隐藏目录 .enterprise/models。问答、OCR、语音模型及运行凭据由部署管理员另行准备。</p></section><section id="password-recovery"><h1 id="password-recovery-登录修改密码和邮箱找回">登录、修改密码和邮箱找回</h1>
-<p><strong>已经登录，想换密码？</strong> 保存报告后，打开「账号设置 → 登录与找回密码 → 修改密码」。此操作不依赖邮箱。忘记密码时才需要通过已验证的邮箱找回。</p>
+<p><strong>已经登录且绑定了邮箱</strong>，先保存报告，再点「账号设置 → 登录与找回密码 → 用邮箱验证码改密」，无需旧密码。<strong>已退出登录</strong>，请在登录页点「忘记密码？」。</p>
+<p><img alt="账号设置中，验证邮箱一行提供用邮箱验证码改密和更换邮箱。只有主管理员能看到验证码发件邮箱" src="assets/账号邮箱设置.png" /></p>
+<h2 id="password-recovery-用邮箱验证码改密">用邮箱验证码改密</h2>
+<ol>
+<li>在「验证邮箱」一行核对隐藏部分字符的邮箱地址，点击「用邮箱验证码改密」。只有「绑定邮箱」时，先按下文完成绑定。若提示邮件服务尚未启用，请联系本账号类型的主管理员。</li>
+<li>输入本人已绑定的完整地址，点「获取验证码」。核对邮件中的账号类型和用途「修改登录密码」，填写 8 位数字。</li>
+<li>两次输入相同的新密码，点击「确认修改密码」。密码为 6 至 256 位，不能全为空白或与登录名相同。</li>
+<li>成功后用原登录名和新密码重新登录。已验证邮箱保留，同一账号在其他设备上的旧登录会话也会失效。</li>
+</ol>
+<p><img alt="用邮箱验证码改密窗口，需填写已绑定的邮箱、验证码和两次新密码" src="assets/邮箱验证码改密.png" /></p>
+<h3 id="password-recovery-主管理员首次启用发信">主管理员首次启用发信</h3>
+<p>「验证码发件邮箱」负责为当前账号类型的用户发信。「验证邮箱」是每位用户自己绑定的收件地址。主管理员也需要单独绑定自己的收件地址。</p>
+<ol>
+<li>通过 HTTPS 或本机工作台登录，打开「账号设置 → 验证码发件邮箱」。若显示「由服务器配置发信」，可直接绑定收件邮箱。如需更改服务器配置，见<a href="#environment">环境配置手册</a>。</li>
+<li>点「设置 QQ 发件邮箱」。填入以 <code>@qq.com</code> 结尾的发件地址、QQ 邮箱 SMTP 专用授权码和当前工作台管理员密码。不要填写 QQ 登录密码。</li>
+<li>点「发送测试信并启用」。系统只向发件邮箱本身发送测试信，QQ 接受投递请求后才加密保存发信配置。请打开该邮箱核对是否收到测试信，再绑定个人收件地址。</li>
+<li>若内部账号和订阅账号都需收信，两个域的主管理员须分别设置。使用「更换发件邮箱」会重新测试。点击「停用」并输入管理员密码，再点「确认停用」后，本域停止发信，个人已绑定的地址保留。</li>
+</ol>
+<p><img alt="主管理员填写专用发件邮箱和授权码后，可发送测试信并启用" src="assets/设置QQ发件邮箱.png" /></p>
 <h2 id="password-recovery-选择登录入口">选择登录入口</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -102,7 +121,8 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </tbody>
 </table></div>
 <p>本包不含通用管理员密码。即使两个账号登录名相同，内部账号和订阅账号也要分别设置密码、验证邮箱。更改其中一类账号不会同步修改另一类。</p>
-<h2 id="password-recovery-记得当前密码">记得当前密码</h2>
+<h2 id="password-recovery-使用当前密码改密">使用当前密码改密</h2>
+<p>此方式无需邮箱。</p>
 <ol>
 <li>保存正在编辑的报告，再打开「账号设置」。在「登录与找回密码」中点「修改密码」。</li>
 <li>保持登录名不变，输入当前密码，两次输入新密码，点击「保存」。密码为 6 至 256 位，不能和登录名相同。建议使用没有在其他网站用过的长密码。</li>
@@ -114,10 +134,9 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <ol>
 <li>确认服务器已开启发信功能。在「账号设置 → 验证邮箱」点「绑定邮箱」或「更换邮箱」。</li>
 <li>填写本人可收信的邮箱和当前登录密码，点「获取验证码」。在邮件中确认账号类型和用途为绑定邮箱。</li>
-<li>输入收到的 8 位数字，点「验证并保存」。看到打码后的地址即完成。更换时验证新邮箱，原邮箱在成功替换后失效。</li>
+<li>输入收到的 8 位数字，点「验证并保存」。看到隐藏部分字符的邮箱地址即完成，可点「用邮箱验证码改密」。更换时验证新邮箱，原邮箱在成功替换后失效。</li>
 </ol>
 <p><img alt="绑定验证邮箱窗口" src="assets/绑定邮箱.png" /></p>
-<p><strong>测试站状态</strong>　2026 年 12 月 26 日核对时，测试站尚未启用发信邮箱。在这一步看到「邮件服务尚未启用」时，仍能用当前密码改密。开通配置见<a href="#environment">环境配置手册</a>。这里的三个窗口截图使用本机隔离测试账号和模拟收件箱。</p>
 <h2 id="password-recovery-忘记密码">忘记密码</h2>
 <ol>
 <li>在原先使用的工作台登录页点「忘记密码？」，选择账号类型。</li>
@@ -125,8 +144,16 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <li>输入验证码及两次新密码，点「重设密码」。返回登录页后，使用新密码登录。</li>
 </ol>
 <p><img alt="登录页找回密码表单" src="assets/找回密码.png" /></p>
-<p>验证码 10 分钟内有效，只能用一次。两次发送至少间隔 60 秒，重新发送后只用最新一封。连续 5 次输错会使该验证码失效。登录页统一提示，不会透露某个账号或邮箱是否存在。</p>
-<p>没有提前绑定邮箱、邮箱已停用或无法收信时，联系本单位管理员核实身份后重设。唯一主管理员在失去密码和邮箱时需联系部署维护人。不要将登录密码、初始化凭证、邮箱验证码或发信授权码发给他人。</p></section><section id="public-dec26"><h1 id="public-dec26-公网功能验收记录">公网功能验收记录</h1>
+<h2 id="password-recovery-收不到或用不了验证码">收不到或用不了验证码</h2>
+<ul>
+<li>检查登录入口、账号类型、完整邮箱地址和垃圾邮件夹。登录页统一提示，不会透露某个账号或邮箱是否存在。</li>
+<li>8 位验证码 10 分钟内有效，只能用一次。连续 5 次输错会使该验证码失效。绑定邮箱、修改登录密码和找回密码的验证码各有用途，不能混用。</li>
+<li>同一账号的「用邮箱验证码改密」和「忘记密码？」共用 60 秒发送间隔。若切换入口，请等待 60 秒后在目标入口重新申请，使用最新邮件的验证码。绑定邮箱单独计时。</li>
+</ul>
+<p>没有提前绑定邮箱、邮箱已停用或无法收信时，联系本单位管理员核实身份后重设。唯一主管理员在失去密码和邮箱时需联系部署维护人。不要将登录密码、初始化凭证、邮箱验证码或发信授权码发给他人。</p>
+<h2 id="password-recovery-测试记录">测试记录</h2>
+<p>截图来自本机隔离测试账号和模拟收件箱，实际启用情况以所在工作台的「账号设置」为准。2026 年 12 月 26 日核对时，公网测试站尚未启用发信邮箱。</p>
+<p>2026 年 12 月 27 日使用本机临时账号验证。工作台生成验证码和邮件正文，通过 QQ 网页邮箱人工投递到同一邮箱，收到的验证码首次校验通过，重复使用未通过。此项未覆盖公网服务器 SMTP 发信、跨邮箱投递和公网找回密码全流程。</p></section><section id="public-dec26"><h1 id="public-dec26-公网功能验收记录">公网功能验收记录</h1>
 <p><strong>2026 年 12 月 26 日 · <a href="https://report.lijie.website/">安设智编测试站</a> · 暂不签署整体验收</strong></p>
 <p>本轮在测试站用企业内部主管理员和新注册的订阅用户做了实际操作。功能修订依次为 <code>6c548ec</code>、<code>b0228c1</code>、<code>42018a4</code>、<code>dbbed0e</code>、<code>702f710</code>。表中标为临时库的操作使用独立数据目录，不计入正式账号的网页操作。后续签字请使用<a href="#acceptance">逐项验收表</a>。</p>
 <p><strong>演示前先看两件事。</strong> 两个库各有 19 份法规原文待审，普通订阅用户当前能检索到的公共资料为 0 份。商用主管理员需在商用域核对原文、版本和适用范围，再启用确认可发布的资料。内部审核不替代商用审核。演示收银台请在查看收款码后点击「取消付款」，不要转账。</p>
@@ -824,8 +851,8 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <pre><code class="language-sh">python -m pytest -q tests/test_security_summary.py tests/test_platform_gateway.py -k 'security or isolation'
 </code></pre>
 <p>2026-12-26 在本机临时独立目录运行上述筛选，5 项通过。覆盖双域输出字段、读者权限、来源域标记、缺失与过期、类型与权限、软链接及既有隔离检查。systemd 运行情况及公网账号操作另行记录。</p></section><section id="use"><h1 id="use-企业资料库操作手册">企业资料库操作手册</h1>
-<p>2026-12-17 · 本机开发测试版，账号和订阅操作更新于 2026-12-26。报告编制、资料与知识中心、账号及订阅均可由 8765 综合入口使用。截图展示本机内部库和独立测试环境的订阅操作。</p>
-<p><a href="#password-recovery">登录、修改密码和邮箱找回图解</a>包含本人改密、验证邮箱与登录页找回三个操作窗口。公网测试站地址为 <a href="https://report.lijie.website/">report.lijie.website</a>。</p>
+<p>2026-12-17 · 本机开发测试版，订阅操作更新于 2026-12-26，邮箱改密操作更新于 2026-12-28。报告编制、资料与知识中心、账号及订阅均可由 8765 综合入口使用。截图展示本机内部库和独立测试环境的订阅操作。</p>
+<p><a href="#password-recovery">登录、修改密码和邮箱找回图解</a>包含发件邮箱设置、绑定收件邮箱、两种改密方式与登录页找回步骤。公网测试站地址为 <a href="https://report.lijie.website/">report.lijie.website</a>。</p>
 <h2 id="use-开始使用">开始使用</h2>
 <ol>
 <li>在新机器按<a href="#deploy">部署说明</a>准备报告和企业库运行环境。Mac 双击「启动工作台.command」，Windows 双击「启动工作台-Windows.cmd」。</li>
@@ -836,6 +863,35 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <li>等任务结束后，用对应系统的停止脚本关闭后台。更新代码后重新启动。前台手动启动的服务可在启动终端按 Ctrl+C 停止。</li>
 </ol>
 <p>后台服务由工作台自动管理。若启动后没有账号选择，请检查企业库环境 <code>.venv-enterprise</code> 是否安装完整。正式部署使用内外分开的单域服务；普通客户端只需要浏览器。旧桌面 Demo 包仅对应其原版本。</p>
+<h2 id="use-用邮箱修改密码">用邮箱修改密码</h2>
+<p>先保存正在编辑的报告，再打开「账号设置 → 登录与找回密码」。查看「验证邮箱」一行，按当前状态操作。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>当前状态</th>
+<th>操作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>已验证</td>
+<td>点击「用邮箱验证码改密」。输入已绑定的完整邮箱，点击「获取验证码」，填写 8 位验证码和两次新密码，点击「确认修改密码」。无需旧密码。</td>
+</tr>
+<tr>
+<td>尚未绑定</td>
+<td>点击「绑定邮箱」，输入本人收件邮箱和当前登录密码。点「获取验证码」，收到绑定码后填写并点「验证并保存」。</td>
+</tr>
+<tr>
+<td>发信未启用</td>
+<td>可点击「修改密码」，凭当前密码改密。主管理员可在「验证码发件邮箱」设置本域的 QQ 发件邮箱，向发件邮箱本身发送测试信后启用。服务器已配置的 SMTP 优先。</td>
+</tr>
+<tr>
+<td>已退出且忘记密码</td>
+<td>在原登录页点「忘记密码？」，选择账号类型，填写登录名和已验证邮箱，获取找回码，填写验证码和两次新密码后点「重设密码」。</td>
+</tr>
+</tbody>
+</table></div>
+<p>改密与找回共用 60 秒发送间隔，验证码用途不能互换。只用最新一封，10 分钟内有效。改密成功后，同一账号在所有设备上都须重新登录。内部账号和订阅账号分别配置发信、绑定邮箱和修改密码。</p>
 <h2 id="use-综合平台的统一入口">综合平台的统一入口</h2>
 <ol>
 <li>登录 8765 工作台，点击左侧「任务中心」。按所属项目筛选上传、读取、资料预检、结构化提取、报告生成和总稿组装任务。知识中心直接上传的资料归入「共享知识库」。点「打开项目」回到对应工作区。可停止运行中的异步项目任务。知识库任务超过 100 条时可在底部加载更早的记录。</li>
@@ -942,7 +998,14 @@ sudo stat /run/anshe-commercial-summary/summary.json
 <p>如需分开处理文件，改选「资料总结 · 逐份」「条款解读」或「应急预案片段 · 逐份」，展开「指定多份资料」并勾选文件。每份单独暂存。</p>
 <p>只有AI问答权限的资料不会显示原文列表，后台仍可作为已授权问答证据。问答不能代替现行法规适用性审查、专业判断或正式预案签发。OCR/ASR及模型可能错误，应展开出处核对原件。</p>
 <h2 id="use-法规更新与结果">法规更新与结果</h2>
-<p><img alt="法规更新" src="assets/knowledge-desktop.png" /></p>
+<p>主管理员打开「法规更新」顶部的「搜索法规与标准」，无需先选省市。输入全称、标准编号或关键词，多个词用空格分开。</p>
+<ol>
+<li>回车或点「查本库」查当前库已审核的公开法规、官方来源目录和最近一次标准目录快照。点「预览」核对库内原件。可用版本以原件与审核记录为准。</li>
+<li>点「联网搜索政府网站」后，工作台只将输入的关键词用于国务院政策文件库和可用的 Yahoo、DuckDuckGo 搜索。请勿输入企业内部信息。不会把当前项目或检索到的正文附在查询中。外部渠道超时会提示，仍可用本库结果。点击「用百度查政府网站」才会在新页面用相同关键词继续查。</li>
+<li>点标题核对政府原页。只查找不会自动订阅。点「加入并检查」会建立每日订阅并提交首次检查。已订阅的来源可点「检查更新」。检查结果到「任务中心」查看，待审核条目须核对后启用。目录、搜索摘要或未命中均不能证明法规的有效状态。</li>
+<li>原有的「法规更新与补充推荐」仍可按项目主题查找。页面底部展开「查看全部官方来源与推荐目录」可管理常用来源。</li>
+</ol>
+<p><img alt="在工作台搜索法规，核对官方域名与原页再决定是否订阅" src="assets/搜索法规与标准.png" /></p>
 <p>管理员可从推荐政府来源点击“添加每日检查”，也可添加单份正文/发布目录。点击“立即检查”后到任务页看进度，再回此页点击“结果/快照”。新增、修订会进入待审核；无变化保留本次抓取记录；失败会说明原因，不能仅凭按钮变灰认为更新完了。</p>
 <p>启动综合平台后，有已启用订阅的库会自动启动检查服务，无需打开浏览器。后台每 30 秒检查到期任务，成功后 24 小时再检查，失败后约 1 小时重试。停机期间无法抓取，重新启动后调度已到期任务。各地来源按需添加，目录按页限量检查。</p>
 <p>国家标准目录展示新增、变动和移出列表的条目。只有官网「最近废止」明确列出，且资料「编号与版本」仅填写完整的同版国标号时才自动联动。移出首页不会自动判定废止。行业标准公告可打开核对，正文须另行取得。应急管理部公开的标准 PDF 可以直接订阅。</p>
@@ -2037,7 +2100,19 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <li>登录后用一份 Word、一份表格和一份演示文稿分别检查解析和预览，再用包含小字的扫描件核对原件与检索位置。更多核对方式见<a href="#public-dec26">公网实测</a>。</li>
 </ul>
 <h2 id="environment-邮箱验证与密码找回">邮箱验证与密码找回</h2>
-<p>发信配置仅交给运行综合平台或独立资料库的服务。每个部署域分别设置，若内部环境限制外发，请使用经批准的内网邮件中继。发信内容只有账号类型、用途和一次性验证码，不含项目文件或登录密码。工作台不会自动读取个人邮箱，也无需用户提供自己的邮箱密码。</p>
+<p>工作台按账号域管理发件邮箱和验证邮箱。内部域与商用域分别检查，发件设置不会给当前用户自动绑定收件邮箱。工作台不读取个人收件箱，验证码邮件只包含账号类型、操作用途、一次性验证码与提示。</p>
+<h3 id="environment-选择发信方式">选择发信方式</h3>
+<ul>
+<li><strong>服务器配置优先。</strong> 对应服务进程设置了 <code>ANSHE_SMTP_</code> 前缀的环境变量时，以该服务的完整配置为准。配置不完整时停止发信，不自动切换到以前保存的 QQ 邮箱。若需内外域使用不同环境变量，请分别配置对应的服务进程。限制外发的内部环境请使用经批准的内网邮件中继。</li>
+<li><strong>工作台配置 QQ 发信。</strong> 无上述环境变量时，本域主管理员可通过 HTTPS 或本机工作台进入「账号设置 → 验证码发件邮箱 → 设置 QQ 发件邮箱」。普通用户只需绑定自己的收件邮箱。</li>
+</ul>
+<h3 id="environment-从工作台配置-qq-发件邮箱">从工作台配置 QQ 发件邮箱</h3>
+<ol>
+<li>为本域准备专用发件地址。在 QQ 邮箱启用 SMTP 并生成专用授权码。在工作台输入 <code>@qq.com</code> 地址、16 位 SMTP 授权码、当前工作台管理员密码。请勿输入 QQ 登录密码。</li>
+<li>点「发送测试信并启用」。工作台固定通过 <code>smtp.qq.com</code> 的 465 端口建立 TLS 连接，向发件邮箱自身发送测试信。QQ 接受投递请求后，工作台将邮箱与授权码加密保存到当前库根目录的 <code>qq-sender.aesgcm</code>，无须重启。请核对测试信是否实际到达。</li>
+<li>通过「更换发件邮箱」轮换授权码或更换地址。测试失败时原配置保留。停用时点击「停用」，输入工作台管理员密码并点击「确认停用」。当前域保存的 QQ 发信配置将移除，已有用户验证邮箱保留。已停用的授权码应在邮箱服务商处另行撤销。</li>
+</ol>
+<h3 id="environment-在服务进程中配置-smtp">在服务进程中配置 SMTP</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -2076,7 +2151,12 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <li>在主机服务的私有环境配置中填写以上变量，容器部署还需将授权码文件以只读方式挂入对应容器。不要把授权码填入程序源码、环境变量值、聊天或测试记录。</li>
 <li>重启对应服务及其资料库子进程。更新已有数据库时，启动过程会建立两张找回密码用表和失效触发器。综合平台单独启动的报告进程不继承上述 SMTP 环境变量。</li>
 <li>同一测试域名按账号类型分流时，登录、申请找回、重设密码三个路径均按请求中的 realm 参数转发，优先于旧会话 Cookie。两个找回接口为根路径 /api/recovery/request 和 /api/recovery/reset。生产单域仅接收本域。</li>
-<li>检查「账号设置 → 验证邮箱」。配置齐全只代表参数可读。分别在内外域使用受控测试邮箱绑定、实际收信并重设，确认旧会话失效、新密码可用，再记录送达结果。发信异常时检查发件账号授权、服务日志、邮件中继可用性和收件方拦截记录。</li>
+</ol>
+<h3 id="environment-分域核对收信和改密">分域核对收信和改密</h3>
+<ol>
+<li>「账号设置 → 验证邮箱」显示配置齐全，表示服务器可读取发信参数。内外域各用受控测试账号绑定本人收件邮箱，核对是否收到绑定码。</li>
+<li>先点「用邮箱验证码改密」测试已登录流程，输入已验证的邮箱、8 位验证码及两次新密码，无需旧密码。再从登录页「忘记密码？」单独申请找回码。两种操作共用 60 秒发送间隔，验证码不能混用，10 分钟内仅可使用一次。每次成功后，确认原会话失效、新密码可用。实际收信并完成验证后再登记结果。</li>
+<li>发信异常时检查发件账号授权、服务日志、邮件中继可用性和收件方拦截记录。</li>
 <li>未启用时页面会告知用户，找回请求返回 HTTP 503。本人仍可凭当前密码改密。授权码轮换后重新核对两个域的发信情况。</li>
 </ol></section><section id="api"><h1 id="api-接口-api-文档">接口 API 文档</h1>
 <h2 id="api-入口和鉴权">入口和鉴权</h2>
@@ -2225,7 +2305,7 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <tr>
 <td>/api/password、/api/model</td>
 <td>POST、GET/POST</td>
-<td>本人改密需提供当前密码，首次设置和管理员代设参见本文末节。主账户可配置独立内网模型</td>
+<td>此密码接口用于凭当前密码改密、首次设置和管理员代设。邮箱改密使用本文末节的独立接口。主账户可配置独立内网模型</td>
 </tr>
 <tr>
 <td>/api/status</td>
@@ -2351,6 +2431,11 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <td>/api/feeds、/api/check-feed、/api/feed-recommendations</td>
 <td>GET/POST、POST、GET</td>
 <td>name/url/kind/enabled/feed_id；id立即检查；官方来源推荐</td>
+</tr>
+<tr>
+<td>/api/regulation-search</td>
+<td>POST</td>
+<td>主管理员查本域已审核公开法规和来源目录。提交 <code>{"query":"有限空间","online":false}</code>，关键词 1 至 160 字。仅布尔值 true 启动外部搜索，每位管理员每分钟最多 12 次联网。返回 results、providers、warnings、online、search_links。结果含来源、链接、订阅状态和文档编号，搜索本身不订阅、不入库。</td>
 </tr>
 <tr>
 <td>/api/regulation-topics</td>
@@ -2657,7 +2742,7 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 </table></div>
 <p>请求头使用 <code>Authorization: Bearer &lt;API密钥&gt;</code>。请勿在地址栏附带密钥。仅接受商用客户账号密钥，账号、文件、套餐及额度继续由商用库校验。浏览器 Cookie 不参与客户接口认证。密钥格式缺失返回 401，需有效订阅时返回 402，密钥到期、撤销、权限不足等返回 403，未开放的路径或方法返回 404，超出频率返回 429。服务端在「审计记录」留存 API 请求日志。客户接口不提供用户管理、项目或订单操作。</p>
 <h2 id="api-本人改密和邮箱找回">本人改密和邮箱找回</h2>
-<p>以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。商用 API 密钥无权调用这些账号接口。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。</p>
+<p>以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。API 密钥无权调用这些账号接口。发件配置、绑定和邮箱改密均使用当前会话所属的账号域。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -2675,12 +2760,28 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 <td>本人提交 username、current_password、password。凭证首次设置无旧密码。管理员重设其他授权账号时指定 user_id。成功返回 ok 和 login_required。</td>
 </tr>
 <tr>
+<td>GET /workspace/library/api/recovery/sender</td>
+<td>仅本域主管理员。返回 <code>mode</code> 和脱敏地址 <code>masked</code>。模式为 <code>environment</code>（由环境变量管理）、<code>qq</code>（本域 QQ 发件邮箱）、<code>none</code>（未配置）或 <code>error</code>（读取失败）。</td>
+</tr>
+<tr>
+<td>POST /workspace/library/api/recovery/sender</td>
+<td>仅本域主管理员。提交 <code>operation=configure</code>、<code>email</code>、<code>authorization</code>、<code>current_password</code>。固定向指定的 QQ 发件邮箱本身发送测试信。投递请求获接受后加密保存，返回 <code>ok</code>。停用仅提交 <code>operation=remove</code> 和 <code>current_password</code>，保留用户验证邮箱。服务器 SMTP 配置优先，不能在页面覆盖。</td>
+</tr>
+<tr>
 <td>POST /workspace/library/api/recovery/bind-request</td>
 <td>提交 email 和 current_password。校验本人密码后发送绑定码。</td>
 </tr>
 <tr>
 <td>POST /workspace/library/api/recovery/bind-confirm</td>
 <td>提交 email 和 code。成功后返回 ok，绑定或更换本人邮箱。</td>
+</tr>
+<tr>
+<td>POST /workspace/library/api/recovery/change-request</td>
+<td>本人登录后仅提交 <code>email</code>，必须匹配本账号已验证的完整地址。申请修改登录密码验证码，成功返回 <code>ok</code>。</td>
+</tr>
+<tr>
+<td>POST /workspace/library/api/recovery/change-confirm</td>
+<td>仅提交 <code>email</code>、<code>code</code>、<code>password</code>。无需当前密码，不接受指定登录名或用户编号。新密码 6 至 256 位，不能全为空白或与登录名相同。成功返回 <code>ok</code>，登录名与绑定邮箱保留，同一账号全部旧登录会话失效。</td>
 </tr>
 <tr>
 <td>POST /api/recovery/request?realm=internal</td>
@@ -2692,8 +2793,13 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 </tr>
 </tbody>
 </table></div>
-<p>独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。参数有误或验证码失效返回 400，身份校验失败返回 401 或 403，请求过频可返回 429，未配置发信服务返回 503。错误说明在 error 字段。验证码、密码和授权码不得记入客户端日志。</p></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
-<h2 id="tests-2026-12-26-最新结果">2026-12-26 最新结果</h2>
+<p>独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。验证码 10 分钟内有效，只能使用一次。邮箱改密与登录页找回共用同一账号的 60 秒发送间隔，重新申请后仅最新验证码可用。绑定邮箱、登录后修改密码、登录页找回密码的验证码不能互换。改密或找回成功后，客户端须重新登录。</p>
+<p>参数有误或验证码失效返回 400，身份校验失败返回 401 或 403，请求过频可返回 429，未配置发信服务返回 503。错误说明在 error 字段。验证码、密码和授权码不得记入客户端日志。</p></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
+<h2 id="tests-2026-12-28-邮箱改密与-qq-邮件配置">2026-12-28 邮箱改密与 QQ 邮件配置</h2>
+<p>主测试套件 563 项通过，企业版专项测试 222 项通过。两组覆盖范围有重叠，分别统计。测试命令见下文。</p>
+<p>在隔离临时库中用浏览器验证内部账号和订阅账号的邮箱绑定、验证码改密、新密码登录、原密码改密及忘记密码流程。主管理员启用和停用 QQ 发信使用模拟邮件服务。校验了不同用途的验证码不能互用，改密会清除旧登录会话。</p>
+<p>本机及公网服务器分别通过 TLS 连接 QQ 邮箱的 SMTP 服务，均收到 250 响应。该测试只验证连接，未使用个人邮箱授权码。实际投递需由主管理员按<a href="#password-recovery">邮箱操作图解</a>发送测试信并核对收件箱。</p>
+<h2 id="tests-2026-12-26-公网验收记录">2026-12-26 公网验收记录</h2>
 <p><a href="#public-dec26">12 月 26 日公网功能验收记录</a>记录了从注册、入库、预览、版本恢复到订单取消的实际结果。另有<a href="#files-dec26">本机七类文件</a>和<a href="#answers-dec26">问答复测</a>。自动化回归两组分别为 546 项和 205 项通过，覆盖范围有重叠，未合并计数。两组均无跳过或失败。</p>
 <pre><code class="language-sh">.venv/bin/python -m pytest -o addopts='' -q --disable-warnings
 .venv-enterprise/bin/python -m pytest -o addopts='' -q tests/test_enterprise*.py tests/test_platform_gateway.py tests/test_security_summary.py tests/test_spreadsheet_qa.py tests/test_knowledge_qa.py tests/test_video_qa_lookup.py
