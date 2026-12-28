@@ -1136,6 +1136,8 @@ def main():
         with os.fdopen(fd, "wb") as f:
             f.write(secrets.token_bytes(32))
     store = EnterpriseStore(a.data, a.realm, a.key_file.read_bytes())
+    from .enterprise_mail_relay import configure_library
+    configure_library(store)
     if a.init:
         result = store.bootstrap()
         target = a.key_file.with_suffix(".admin.json")

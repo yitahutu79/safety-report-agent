@@ -1,4 +1,4 @@
-"""Optional QQ sender for one deployment realm. SMTP environment settings win."""
+"""One-way subscription mail fallback. Explicit realm settings always win."""
 
 import json
 import os
@@ -59,9 +59,17 @@ def _saved_smtp(store):
 
 def effective_smtp(store):
     settings = _deployment_smtp() or _saved_smtp(store)
+    if settings is None and (shared := _shared(store)):
+        return shared.check()
     if settings is None:
         raise recovery.RecoveryUnavailable("邮件服务未配置，请联系管理员")
     return settings
+
+
+def _shared(store):
+    if store.realm == "commercial":
+        return getattr(store, "shared_sender", None)
+    return None
 
 
 def _admin_password(store, user, c):
@@ -77,16 +85,28 @@ def _admin_password(store, user, c):
 def sender_info(store, user):
     with store.connect() as c:
         _admin_password(store, user, c)
+    shared = _shared(store)
+    flags = {}
+    if store.realm == "internal" and getattr(store, "publishes_shared", False):
+        flags["publishes_shared"] = True
     try:
         settings = _deployment_smtp()
         mode = "environment" if settings else "qq"
         settings = settings or _saved_smtp(store)
     except recovery.RecoveryUnavailable:
-        return {"mode": "error", "masked": ""}
+        return {"mode": "error", "masked": "", **flags}
     if settings is None:
-        return {"mode": "none", "masked": ""}
+        if shared:
+            try:
+                shared.check()
+            except recovery.RecoveryUnavailable:
+                return {"mode": "shared_unavailable", "masked": ""}
+            return {"mode": "shared", "masked": ""}
+        return {"mode": "none", "masked": "", **flags}
+    if shared and mode == "qq":
+        flags["fallback_shared"] = True
     local, _, domain = settings.sender.partition("@")
-    return {"mode": mode, "masked": local[:1] + "***@" + domain}
+    return {"mode": mode, "masked": local[:1] + "***@" + domain, **flags}
 
 
 def _test_sender(settings, realm):
@@ -141,6 +161,8 @@ def _update(store, user, current_password, *, sender=None):
             raise Forbidden("当前密码不正确")
         _require_managed_here()
         expected = _read_config(store)
+        if expected is None and _shared(store):
+            raise ValueError("共用发件邮箱由企业内部主管理员维护")
         settings = None
         if sender is not None:
             settings = _qq(*sender)

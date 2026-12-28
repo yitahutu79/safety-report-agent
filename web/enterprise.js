@@ -1169,7 +1169,7 @@ const views = {
       $("#account-security [data-action=self-password]").textContent =
         has_password ? "修改密码" : "设置登录名和密码";
       const note = email_masked ? "已验证 " + email_masked + "。" : "尚未绑定。";
-      if (!configured) info.textContent = note + (sender ? "请先在下方启用发件邮箱，再绑定自己的收件邮箱。" : "邮件服务尚未启用，请联系管理员。");
+      if (!configured) info.textContent = note + (sender ? "暂时无法发送验证码，请查看下方的发件邮箱状态。" : "暂时无法发送验证码，请联系管理员。");
       else if (!has_password) info.textContent = "请先设置登录名和密码，重新登录后再绑定邮箱。";
       else {
         info.textContent = note + (email_masked ? "可用验证码修改或找回密码。" : "绑定后可用验证码修改或找回密码。");
@@ -1181,16 +1181,19 @@ const views = {
       if (!info.isConnected || account !== state.user) return;
       const notice = $("#sender-settings .hint");
       const buttons = $("#sender-settings .account-actions");
-      const scope = isInternal() ? "企业内部账号" : "订阅账号";
       if (!config) notice.textContent = "发信设置暂时不可用，请刷新重试。";
+      else if (config.mode === "shared") notice.textContent = "订阅账号已使用共用发件邮箱，由企业内部主管理员统一维护，无需另行设置。";
+      else if (config.mode === "shared_unavailable") notice.textContent = "共用发件邮箱暂不可用，请联系企业内部主管理员检查发信设置。";
       else if (config.mode === "environment") notice.textContent = "由服务器配置发信。如需变更，请联系部署管理员。";
       else if (!accountInfo?.has_password) notice.textContent = "先设置主管理员登录密码，重新登录后即可设置发信。";
       else if (!window.isSecureContext) notice.textContent = "请使用 HTTPS 或本机工作台设置发信。";
       else {
         const enabled = config.mode === "qq";
+        const scope = config.publishes_shared ? "publish" : config.fallback_shared ? "fallback" : "single";
+        buttons.dataset.senderScope = scope;
         notice.textContent = config.mode === "error" ? "暂时无法读取发信配置，请核对服务器设置。" :
-          (enabled ? config.masked + " 已启用。" : "尚未启用。") + "为本工作台的" + scope + "发送验证码。";
-        buttons.innerHTML = action("qq-sender", enabled ? "更换发件邮箱" : "设置 QQ 发件邮箱") +
+          (enabled ? config.masked + " 已启用。" : "尚未启用。") + qqSenderScope(scope);
+        buttons.innerHTML = action("qq-sender", enabled ? "更换发件邮箱" : "设置 QQ 发件邮箱", enabled ? "replace" : "configure") +
           (enabled ? action("qq-sender", "停用", "remove") : "");
       }
     });
@@ -1968,7 +1971,7 @@ const actions = {
   "self-password": () => passwordForm(state.user.id),
   "bind-email": (masked) => emailVerificationForm(masked, false),
   "email-password": (masked) => emailVerificationForm(masked, true),
-  "qq-sender": operation => qqSenderForm(operation === "remove"),
+  "qq-sender": (operation, button) => qqSenderForm(operation, button.parentElement.dataset.senderScope),
   role: (id) => {
     const current = state.users.find(u => u.id === id);
     const roles =
@@ -2343,13 +2346,22 @@ function passwordUpdated(username) {
   }
 }
 
-function qqSenderForm(remove) {
-  const scope = isInternal() ? "企业内部账号" : "订阅账号";
+function qqSenderScope(scope) {
+  if (scope === "publish") return "企业内部账号和未单独配置发信的订阅账号共用此邮箱。";
+  if (scope === "fallback") return "订阅账号优先使用独立发件邮箱，停用后恢复使用共用邮箱。";
+  return "此邮箱为本工作台的" + (isInternal() ? "企业内部账号" : "订阅账号") + "发送验证码。";
+}
+
+function qqSenderForm(operation, scope) {
   if (!window.isSecureContext) throw Error("请使用 HTTPS 或本机工作台设置发信。");
-  const title = remove ? "停用 QQ 发件邮箱" : "设置 QQ 发件邮箱";
+  const remove = operation === "remove";
+  const title = remove ? "停用 QQ 发件邮箱" : operation === "replace" ? "更换 QQ 发件邮箱" : "设置 QQ 发件邮箱";
+  const affected = scope === "publish" ? "企业内部账号和使用共用邮箱的订阅账号" : isInternal() ? "企业内部账号" : "订阅账号";
+  const impact = scope === "fallback" ? "订阅账号将恢复使用共用发件邮箱。如果共用邮箱不可用，验证码将无法发送。" :
+    affected + "将无法接收验证码。";
   const help = remove
-    ? `<p>停用后，本工作台的${scope}将无法接收验证码。已绑定的邮箱会保留，用户仍可使用当前密码改密。</p>`
-    : `<p>仅为本工作台的${scope}发信。会先向发件邮箱本身发送测试信，投递请求成功后加密保存授权码。</p>
+    ? `<p>停用后，${impact}已绑定的邮箱会保留，用户仍可使用当前密码改密。</p>`
+    : `<p>${qqSenderScope(scope)}会先向发件邮箱本身发送测试信，投递请求成功后加密保存授权码。</p>
        ${label("QQ 发件邮箱", input("email", "email", "", 'placeholder="邮箱地址，以 @qq.com 结尾" required autocomplete="off" maxlength="254"'))}
        ${label("QQ 邮箱 SMTP 授权码", input("authorization", "password", "", 'placeholder="请输入专用授权码" autocomplete="off" required maxlength="64"'))}
        <p class="hint">在 <a href="https://mail.qq.com/" target="_blank" rel="noopener noreferrer">QQ 邮箱 ↗</a> 的设置中开启 SMTP 并生成授权码。请勿填写 QQ 登录密码。建议使用专用发件邮箱。</p>`;
@@ -2377,7 +2389,8 @@ function qqSenderForm(remove) {
       if (form.isConnected) $("#detail").close();
       if (state.page === "settings" && state.user) {
         await render();
-        message(remove ? "QQ 发信已停用。" : "QQ 已接受测试信。请检查收件箱，再绑定自己的验证邮箱。");
+        message(remove ? (scope === "fallback" ? "独立发信已停用，请核对共用邮箱状态。" : "QQ 发信已停用。") :
+          "QQ 已接受测试信，请检查收件箱。");
       }
     } catch (err) {
       error.textContent = err.message;

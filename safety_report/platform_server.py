@@ -26,6 +26,7 @@ import threading
 import time
 from urllib.parse import urlsplit, parse_qs
 from . import platform_centers as centers
+from . import enterprise_mail_relay
 from .assets import VIDEO, VIDEO_LIMIT, PROJECT_FILE_LIMIT
 
 from .enterprise_store import EnterpriseStore, Forbidden
@@ -157,6 +158,7 @@ class Platform:
                 self.owners[realm] = dict(c.execute("SELECT * FROM users WHERE role='superadmin' ORDER BY rowid LIMIT 1").fetchone())['id']
         self.migration = (migrate_knowledge(self.stores['internal'], self.legacy_data)
                           if 'internal' in self.stores else {'imported': 0})
+        enterprise_mail_relay.setup_platform(self)
 
     def pending_setup(self):
         if self.runtime_mode != 'local':
@@ -342,6 +344,7 @@ class Platform:
             if os.name == 'nt':
                 runtime = self.root / '.venv-enterprise/Scripts/python.exe'
             env = {**os.environ, 'ENTERPRISE_TRUSTED_PROXY': '127.0.0.1'}
+            enterprise_mail_relay.library_environment(self, realm, env)
             if (realm == 'commercial' and self.runtime_mode == 'local'
                     and self.home.resolve() == (ROOT / '.enterprise').resolve()):
                 for name in ('alipay', 'wechat'):
@@ -371,7 +374,7 @@ class Platform:
             env = {**os.environ, 'SAFETY_PLATFORM_BRIDGE': self.base_url, 'SAFETY_PLATFORM_WORKER': secret}
             env['SAFETY_PLATFORM_PRIVATE_MODEL'] = '1' if self.runtime_mode != 'local' else '0'
             for name in list(env):
-                if name.startswith(('ALIPAY_', 'WX_', 'MANUAL_WECHAT_', 'MANUAL_ALIPAY_', 'ANSHE_SMTP_')):
+                if name.startswith(('ALIPAY_', 'WX_', 'MANUAL_WECHAT_', 'MANUAL_ALIPAY_', 'ANSHE_SMTP_', 'ANSHE_MAIL_')):
                     env.pop(name)
             for name in ('APP_PASSWORD', 'APP_HOST', 'APP_PORT', 'DATA_DIR'):
                 env.pop(name, None)
@@ -416,6 +419,9 @@ class Platform:
             limit=values.get('limit', 5), reusable=True, report=values.get('purpose', 'report') == 'report')
 
     def close(self):
+        if self.mail_relay:
+            self.mail_relay.close()
+            self.mail_relay = None
         for child in reversed(self.children):
             if child.poll() is None:
                 child.terminate()

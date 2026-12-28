@@ -85,13 +85,15 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 </ol>
 <p><img alt="用邮箱验证码改密窗口，需填写已绑定的邮箱、验证码和两次新密码" src="assets/邮箱验证码改密.png" /></p>
 <h3 id="password-recovery-主管理员首次启用发信">主管理员首次启用发信</h3>
-<p>「验证码发件邮箱」负责为当前账号类型的用户发信。「验证邮箱」是每位用户自己绑定的收件地址。主管理员也需要单独绑定自己的收件地址。</p>
+<p>「验证码发件邮箱」负责发送验证码。「验证邮箱」是当前账号用来收信的个人地址。<strong>普通用户只需绑定自己的收件邮箱。</strong> 主管理员要用邮箱改密，也要绑定自己的收件地址。</p>
+<p>本机综合平台默认由企业内部主管理员配置一次发件邮箱，内部账号和订阅账号即可共用。公网分域部署需先由部署人员启用专用邮件通道。未启用通道的独立部署仍分别配置。订阅端已有独立 SMTP 或 QQ 发件配置时优先使用本端配置。</p>
 <ol>
-<li>通过 HTTPS 或本机工作台登录，打开「账号设置 → 验证码发件邮箱」。若显示「由服务器配置发信」，可直接绑定收件邮箱。如需更改服务器配置，见<a href="#environment">环境配置手册</a>。</li>
+<li>通过 HTTPS 或本机工作台登录，打开「账号设置 → 验证码发件邮箱」。若显示由服务器发信或已使用共用发件邮箱，可直接绑定收件邮箱。订阅端共用时，主管理员只能查看服务状态，无需再次填写发件地址和授权码。若提示共用服务不可用，请联系企业内部主管理员核对发信设置，并请部署人员检查<a href="#environment">邮件通道</a>。</li>
 <li>点「设置 QQ 发件邮箱」。填入以 <code>@qq.com</code> 结尾的发件地址、QQ 邮箱 SMTP 专用授权码和当前工作台管理员密码。不要填写 QQ 登录密码。</li>
 <li>点「发送测试信并启用」。系统只向发件邮箱本身发送测试信，QQ 接受投递请求后才加密保存发信配置。请打开该邮箱核对是否收到测试信，再绑定个人收件地址。</li>
-<li>若内部账号和订阅账号都需收信，两个域的主管理员须分别设置。使用「更换发件邮箱」会重新测试。点击「停用」并输入管理员密码，再点「确认停用」后，本域停止发信，个人已绑定的地址保留。</li>
+<li>分别使用内部账号和订阅账号，按下文步骤绑定收件邮箱，核对两类验证码都能收到。</li>
 </ol>
+<p><strong>更换或停用前</strong>，请核对窗口中列出的账号类型。「更换发件邮箱」会重新发送测试信。点击「停用」并输入管理员密码，再点「确认停用」。停用共用发件邮箱会影响所有依赖它的账号。订阅端停用独立 QQ 发件邮箱后，如有共用通道，将改用共用邮箱。个人已绑定的收件地址保留。</p>
 <p><img alt="主管理员填写专用发件邮箱和授权码后，可发送测试信并启用" src="assets/设置QQ发件邮箱.png" /></p>
 <h2 id="password-recovery-选择登录入口">选择登录入口</h2>
 <div class="table-wrap"><table>
@@ -146,7 +148,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <p><img alt="登录页找回密码表单" src="assets/找回密码.png" /></p>
 <h2 id="password-recovery-收不到或用不了验证码">收不到或用不了验证码</h2>
 <ul>
-<li>检查登录入口、账号类型、完整邮箱地址和垃圾邮件夹。登录页统一提示，不会透露某个账号或邮箱是否存在。</li>
+<li>检查登录入口、账号类型、完整邮箱地址和垃圾邮件夹。两类账号可以收到同一发件地址的邮件，请按邮件标题中的账号类型和用途选择对应验证码。登录页统一提示，不会透露某个账号或邮箱是否存在。</li>
 <li>8 位验证码 10 分钟内有效，只能用一次。连续 5 次输错会使该验证码失效。绑定邮箱、修改登录密码和找回密码的验证码各有用途，不能混用。</li>
 <li>同一账号的「用邮箱验证码改密」和「忘记密码？」共用 60 秒发送间隔。若切换入口，请等待 60 秒后在目标入口重新申请，使用最新邮件的验证码。绑定邮箱单独计时。</li>
 </ul>
@@ -154,7 +156,7 @@ article{min-width:0}section{background:#fff;padding:30px 36px;margin-bottom:28px
 <h2 id="password-recovery-测试记录">测试记录</h2>
 <p>截图来自本机隔离测试账号和模拟收件箱，实际启用情况以所在工作台的「账号设置」为准。2026 年 12 月 26 日核对时，公网测试站尚未启用发信邮箱。</p>
 <p>2026 年 12 月 27 日使用本机临时账号验证。工作台生成验证码和邮件正文，通过 QQ 网页邮箱人工投递到同一邮箱，收到的验证码首次校验通过，重复使用未通过。此项未覆盖公网服务器 SMTP 发信、跨邮箱投递和公网找回密码全流程。</p>
-<p>2026 年 12 月 28 日，公网主管理员启用 QQ 邮箱发信，用户确认收到工作台通过 SMTP 自动发送的测试信。收件地址与发件地址相同。 用户随后按邮箱验证码改密流程操作，并确认已使用新密码重新登录。</p></section><section id="public-dec26"><h1 id="public-dec26-公网功能验收记录">公网功能验收记录</h1>
+<p>2026 年 12 月 28 日，公网主管理员启用 QQ 邮箱发信，用户确认收到工作台通过 SMTP 自动发送的测试信。收件地址与发件地址相同。用户随后按邮箱验证码改密流程操作，并确认已使用新密码重新登录。</p></section><section id="public-dec26"><h1 id="public-dec26-公网功能验收记录">公网功能验收记录</h1>
 <p><strong>2026 年 12 月 26 日 · <a href="https://report.lijie.website/">安设智编测试站</a> · 暂不签署整体验收</strong></p>
 <p>本轮在测试站用企业内部主管理员和新注册的订阅用户做了实际操作。功能修订依次为 <code>6c548ec</code>、<code>b0228c1</code>、<code>42018a4</code>、<code>dbbed0e</code>、<code>702f710</code>。表中标为临时库的操作使用独立数据目录，不计入正式账号的网页操作。后续签字请使用<a href="#acceptance">逐项验收表</a>。</p>
 <p><strong>演示前先看两件事。</strong> 两个库各有 19 份法规原文待审，普通订阅用户当前能检索到的公共资料为 0 份。商用主管理员需在商用域核对原文、版本和适用范围，再启用确认可发布的资料。内部审核不替代商用审核。演示收银台请在查看收款码后点击「取消付款」，不要转账。</p>
@@ -884,7 +886,7 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tr>
 <tr>
 <td>发信未启用</td>
-<td>可点击「修改密码」，凭当前密码改密。主管理员可在「验证码发件邮箱」设置本域的 QQ 发件邮箱，向发件邮箱本身发送测试信后启用。服务器已配置的 SMTP 优先。</td>
+<td>请联系主管理员核对「验证码发件邮箱」状态。知道当前密码时仍可点「修改密码」直接改密。</td>
 </tr>
 <tr>
 <td>已退出且忘记密码</td>
@@ -892,7 +894,8 @@ sudo stat /run/anshe-commercial-summary/summary.json
 </tr>
 </tbody>
 </table></div>
-<p>改密与找回共用 60 秒发送间隔，验证码用途不能互换。只用最新一封，10 分钟内有效。改密成功后，同一账号在所有设备上都须重新登录。内部账号和订阅账号分别配置发信、绑定邮箱和修改密码。</p>
+<p><strong>内部账号和订阅账号须分别绑定收件邮箱。</strong> 如果两类验证码来自同一个发件地址，请看邮件标题中的账号类型和用途，使用对应的最新验证码。改密和找回共用 60 秒发送间隔。验证码 10 分钟内有效，不能跨账号或跨用途使用。改密后该账号在所有设备上都须重新登录，另一类账号的密码和登录状态不变。</p>
+<p>本机综合平台默认共用企业内部主管理员启用的发件邮箱。公网分域部署须启用专用邮件通道才能共用。订阅端已有独立发件配置时优先使用本端配置。使用共用邮箱时，订阅端主管理员只需在「验证码发件邮箱」查看状态。详见<a href="#password-recovery">发信设置图解</a>。</p>
 <h2 id="use-综合平台的统一入口">综合平台的统一入口</h2>
 <ol>
 <li>登录 8765 工作台，点击左侧「任务中心」。按所属项目筛选上传、读取、资料预检、结构化提取、报告生成和总稿组装任务。知识中心直接上传的资料归入「共享知识库」。点「打开项目」回到对应工作区。可停止运行中的异步项目任务。知识库任务超过 100 条时可在底部加载更早的记录。</li>
@@ -2101,17 +2104,51 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 <li>登录后用一份 Word、一份表格和一份演示文稿分别检查解析和预览，再用包含小字的扫描件核对原件与检索位置。更多核对方式见<a href="#public-dec26">公网实测</a>。</li>
 </ul>
 <h2 id="environment-邮箱验证与密码找回">邮箱验证与密码找回</h2>
-<p>工作台按账号域管理发件邮箱和验证邮箱。内部域与商用域分别检查，发件设置不会给当前用户自动绑定收件邮箱。工作台不读取个人收件箱，验证码邮件只包含账号类型、操作用途、一次性验证码与提示。</p>
+<p>同一个发件邮箱可为内部账号和订阅账号投递验证码。每个账号仍须绑定个人收件地址。两端独立管理邮箱绑定、验证码校验、密码和登录会话。启用发信不会自动绑定任何用户邮箱。工作台不读取个人收件箱。</p>
 <h3 id="environment-选择发信方式">选择发信方式</h3>
-<ul>
-<li><strong>服务器配置优先。</strong> 对应服务进程设置了 <code>ANSHE_SMTP_</code> 前缀的环境变量时，以该服务的完整配置为准。配置不完整时停止发信，不自动切换到以前保存的 QQ 邮箱。若需内外域使用不同环境变量，请分别配置对应的服务进程。限制外发的内部环境请使用经批准的内网邮件中继。</li>
-<li><strong>工作台配置 QQ 发信。</strong> 无上述环境变量时，本域主管理员可通过 HTTPS 或本机工作台进入「账号设置 → 验证码发件邮箱 → 设置 QQ 发件邮箱」。普通用户只需绑定自己的收件邮箱。</li>
-</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>部署方式</th>
+<th>发信设置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本机综合平台联合运行</td>
+<td>默认启用共用通道。企业内部主管理员配置一次发件邮箱，无独立配置的订阅端即可使用。</td>
+</tr>
+<tr>
+<td>公网分域部署</td>
+<td>由部署人员显式启用专用邮件通道后才共用。只将两个账号入口放在一个域名下不会启用共用发信。</td>
+</tr>
+<tr>
+<td>未启用共用通道的独立部署</td>
+<td>继续各自配置 SMTP 或 QQ 发件邮箱。限制外发的内部环境请使用经批准的内网邮件中继。</td>
+</tr>
+</tbody>
+</table></div>
+<p>订阅端按以下顺序选择发件服务。</p>
+<ol>
+<li>进程存在 <code>ANSHE_SMTP_</code> 前缀的环境变量时，以本端完整的 SMTP 配置为准。配置不完整时停止发信，请先修正配置。</li>
+<li>未设置上述变量时，优先使用订阅端已保存的独立 QQ 发件配置。</li>
+<li>没有独立配置且已启用共用通道时，自动使用企业内部主管理员启用的发件邮箱。订阅端主管理员在「账号设置 → 验证码发件邮箱」只能查看共用状态。通道不可用时，先核对内部发信设置和通道运行状态。</li>
+</ol>
+<p>共用模式下，订阅端只在投递时经本机专用通道提交收件地址、操作用途和一次性验证码。发信服务据此生成固定格式的订阅邮件。订阅端设置页和接口不显示内部发件地址，也不接收发信授权码。收件人仍能看到邮件的发件人字段，建议使用业务专用发件邮箱。</p>
+<h3 id="environment-同机分域服务开启共用发信">同机分域服务开启共用发信</h3>
+<p>适用于同一台 Linux 主机上由 systemd 分别管理的两个综合平台进程，要求使用两个不同的非 root 服务账号。两边先部署相同版本的代码。确认没有报告生成、上传或解析任务，提示用户保存内容，按内部端、订阅端的顺序填入真实服务名，省略 <code>.service</code>。</p>
+<pre><code class="language-sh">sudo bash deploy/enterprise/install-shared-mail.sh internal-service commercial-service
+sudo systemctl restart internal-service
+sudo systemctl restart commercial-service
+sudo systemctl is-active internal-service commercial-service
+</code></pre>
+<p>安装脚本通过 systemd-tmpfiles 准备 <code>/run/anshe-verification-mail</code>，并给两个服务添加 <code>51-anshe-verification-mail.conf</code>。两端的 <code>ANSHE_MAIL_SOCKET</code> 指向同一个 <code>notify.sock</code>。内部端的 <code>ANSHE_MAIL_CLIENT_USER</code> 必须是订阅服务的系统用户。双方核对本地套接字的对端身份，无需开放公网端口，无需复制资料库、存储密钥或 QQ 授权码。续用已有发件邮箱时，重启后无需再次填写授权码。</p>
+<p>通道只支持状态查询及订阅账号的绑定、改密、找回三种固定邮件。每分钟最多处理 30 次订阅邮件发送请求，单账号仍受验证码冷却时间限制。内部端停机或共用邮箱停用时，依赖此通道的用户暂时无法申请验证码，原有密码和绑定信息保留。若要恢复独立发信，先安排维护窗口，仅移除脚本创建的两份服务配置和 <code>/etc/tmpfiles.d/anshe-verification-mail.conf</code>，运行 <code>sudo systemctl daemon-reload</code> 后重启两端。订阅端须单独启用发信。</p>
 <h3 id="environment-从工作台配置-qq-发件邮箱">从工作台配置 QQ 发件邮箱</h3>
 <ol>
-<li>为本域准备专用发件地址。在 QQ 邮箱启用 SMTP 并生成专用授权码。在工作台输入 <code>@qq.com</code> 地址、16 位 SMTP 授权码、当前工作台管理员密码。请勿输入 QQ 登录密码。</li>
+<li>未配置服务器 SMTP 时，由主管理员通过 HTTPS 或本机工作台进入「账号设置 → 验证码发件邮箱 → 设置 QQ 发件邮箱」。在 QQ 邮箱启用 SMTP 并生成专用授权码。在工作台输入 <code>@qq.com</code> 地址、16 位 SMTP 授权码、当前工作台管理员密码。请勿输入 QQ 登录密码。</li>
 <li>点「发送测试信并启用」。工作台固定通过 <code>smtp.qq.com</code> 的 465 端口建立 TLS 连接，向发件邮箱自身发送测试信。QQ 接受投递请求后，工作台将邮箱与授权码加密保存到当前库根目录的 <code>qq-sender.aesgcm</code>，无须重启。请核对测试信是否实际到达。</li>
-<li>通过「更换发件邮箱」轮换授权码或更换地址。测试失败时原配置保留。停用时点击「停用」，输入工作台管理员密码并点击「确认停用」。当前域保存的 QQ 发信配置将移除，已有用户验证邮箱保留。已停用的授权码应在邮箱服务商处另行撤销。</li>
+<li>通过「更换发件邮箱」轮换授权码或更换地址。测试失败时原配置保留。停用时点击「停用」，输入工作台管理员密码并点击「确认停用」。停用共用发件邮箱会同时影响依赖它的订阅用户。订阅端停用独立 QQ 发信后，如已启用共用通道，将改用共用邮箱。用户已绑定的地址保留。确定授权码已无其他服务使用后，请到邮箱服务商处撤销。</li>
 </ol>
 <h3 id="environment-在服务进程中配置-smtp">在服务进程中配置 SMTP</h3>
 <div class="table-wrap"><table>
@@ -2155,7 +2192,7 @@ Environment=ANSHE_OFFICIAL_DAILY=1
 </ol>
 <h3 id="environment-分域核对收信和改密">分域核对收信和改密</h3>
 <ol>
-<li>「账号设置 → 验证邮箱」显示配置齐全，表示服务器可读取发信参数。内外域各用受控测试账号绑定本人收件邮箱，核对是否收到绑定码。</li>
+<li>主管理员核对「账号设置 → 验证码发件邮箱」显示的发信方式。内外域各用受控测试账号绑定本人收件邮箱，实际查收绑定码，确认邮件标题中的账号类型及用途正确。</li>
 <li>先点「用邮箱验证码改密」测试已登录流程，输入已验证的邮箱、8 位验证码及两次新密码，无需旧密码。再从登录页「忘记密码？」单独申请找回码。两种操作共用 60 秒发送间隔，验证码不能混用，10 分钟内仅可使用一次。每次成功后，确认原会话失效、新密码可用。实际收信并完成验证后再登记结果。</li>
 <li>发信异常时检查发件账号授权、服务日志、邮件中继可用性和收件方拦截记录。</li>
 <li>未启用时页面会告知用户，找回请求返回 HTTP 503。本人仍可凭当前密码改密。授权码轮换后重新核对两个域的发信情况。</li>
@@ -2743,7 +2780,7 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 </table></div>
 <p>请求头使用 <code>Authorization: Bearer &lt;API密钥&gt;</code>。请勿在地址栏附带密钥。仅接受商用客户账号密钥，账号、文件、套餐及额度继续由商用库校验。浏览器 Cookie 不参与客户接口认证。密钥格式缺失返回 401，需有效订阅时返回 402，密钥到期、撤销、权限不足等返回 403，未开放的路径或方法返回 404，超出频率返回 429。服务端在「审计记录」留存 API 请求日志。客户接口不提供用户管理、项目或订单操作。</p>
 <h2 id="api-本人改密和邮箱找回">本人改密和邮箱找回</h2>
-<p>以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。API 密钥无权调用这些账号接口。发件配置、绑定和邮箱改密均使用当前会话所属的账号域。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。</p>
+<p>以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。API 密钥无权调用这些账号接口。按当前会话所属的账号域校验发信设置权限、邮箱绑定、验证码与密码。共用发件邮箱时两域仍独立管理账号与会话。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -2754,7 +2791,7 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 <tbody>
 <tr>
 <td>GET /workspace/library/api/recovery/info</td>
-<td>返回 configured、email_masked 和 has_password。configured 表示配置齐全，送达须另验。</td>
+<td>返回 <code>configured</code>、<code>email_masked</code> 和 <code>has_password</code>。<code>configured</code> 包括可用的共用发信配置，送达须另验。<code>email_masked</code> 指当前账号已绑定的收件邮箱。</td>
 </tr>
 <tr>
 <td>POST /workspace/library/api/password</td>
@@ -2762,11 +2799,11 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 </tr>
 <tr>
 <td>GET /workspace/library/api/recovery/sender</td>
-<td>仅本域主管理员。返回 <code>mode</code> 和脱敏地址 <code>masked</code>。模式为 <code>environment</code>（由环境变量管理）、<code>qq</code>（本域 QQ 发件邮箱）、<code>none</code>（未配置）或 <code>error</code>（读取失败）。</td>
+<td>仅本域主管理员。返回发信方式 <code>mode</code>、脱敏发件地址 <code>masked</code> 及适用的共用状态标志，见下表。</td>
 </tr>
 <tr>
 <td>POST /workspace/library/api/recovery/sender</td>
-<td>仅本域主管理员。提交 <code>operation=configure</code>、<code>email</code>、<code>authorization</code>、<code>current_password</code>。固定向指定的 QQ 发件邮箱本身发送测试信。投递请求获接受后加密保存，返回 <code>ok</code>。停用仅提交 <code>operation=remove</code> 和 <code>current_password</code>，保留用户验证邮箱。服务器 SMTP 配置优先，不能在页面覆盖。</td>
+<td>仅本域主管理员。提交 <code>operation=configure</code>、<code>email</code>、<code>authorization</code>、<code>current_password</code>。固定向指定的 QQ 发件邮箱本身发送测试信。投递请求获接受后加密保存，返回 <code>ok</code>。停用仅提交 <code>operation=remove</code> 和 <code>current_password</code>，保留用户验证邮箱。<code>environment</code>、<code>shared</code> 和 <code>shared_unavailable</code> 模式不接受本接口的配置或停用操作。</td>
 </tr>
 <tr>
 <td>POST /workspace/library/api/recovery/bind-request</td>
@@ -2794,8 +2831,52 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask &quo
 </tr>
 </tbody>
 </table></div>
+<h3 id="api-发件邮箱状态">发件邮箱状态</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th><code>mode</code></th>
+<th>管理端含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>environment</code></td>
+<td>当前服务由 SMTP 环境变量管理。</td>
+</tr>
+<tr>
+<td><code>qq</code></td>
+<td>当前域已单独设置 QQ 发件邮箱。</td>
+</tr>
+<tr>
+<td><code>shared</code></td>
+<td>订阅端使用共用发件邮箱，设置页只读。</td>
+</tr>
+<tr>
+<td><code>shared_unavailable</code></td>
+<td>订阅端已启用共用通道，当前无法使用。请核对内部发件服务及通道。</td>
+</tr>
+<tr>
+<td><code>none</code></td>
+<td>未配置发件服务。</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td>本域发件配置读取失败。</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>publishes_shared=true</code> 表示内部端向订阅端提供共用通道。更换或停用发件邮箱会影响依赖该通道的用户。</li>
+<li><code>fallback_shared=true</code> 仅在订阅端已有独立 QQ 发件配置且已启用共用通道时出现。移除独立配置后将改用共用通道，此标志不代表通道当前可用。</li>
+<li>订阅端优先使用本端 SMTP 环境配置，其次为本端已保存的 QQ 发件配置。在 <code>shared</code> 和 <code>shared_unavailable</code> 模式下，<code>masked</code> 为空字符串，订阅端接口不返回内部发件地址或授权码。投递时，本机专用邮件通道接收收件地址、操作用途和验证码，按固定订阅邮件模板发信。</li>
+</ul>
+<h3 id="api-验证码与错误处理">验证码与错误处理</h3>
 <p>独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。验证码 10 分钟内有效，只能使用一次。邮箱改密与登录页找回共用同一账号的 60 秒发送间隔，重新申请后仅最新验证码可用。绑定邮箱、登录后修改密码、登录页找回密码的验证码不能互换。改密或找回成功后，客户端须重新登录。</p>
 <p>参数有误或验证码失效返回 400，身份校验失败返回 401 或 403，请求过频可返回 429，未配置发信服务返回 503。错误说明在 error 字段。验证码、密码和授权码不得记入客户端日志。</p></section><section id="tests"><h1 id="tests-功能测试报告">功能测试报告</h1>
+<h2 id="tests-2026-12-28-共用验证码发件邮箱">2026-12-28 共用验证码发件邮箱</h2>
+<p>本机主测试套件通过 569 项，企业版专项通过 228 项。两套结果有重叠，企业版专项在下方命令基础上另含 <code>tests/test_shared_mail_flow.py</code>。</p>
+<p>用临时账号和模拟邮件服务在浏览器中核对。从企业内部端配置一次发件邮箱后，普通订阅用户可以绑定收件邮箱、使用验证码改密、用新密码登录并通过登录页找回密码。两端同名账号绑定同一地址时，交叉使用验证码失败，订阅端改密不会使内部会话失效。另测了共用配置停用及更换、已有独立发件邮箱优先、停用独立配置后恢复共用、通道不可用时停止投递。本次自动化结果不包含公网实际收信。</p>
 <h2 id="tests-2026-12-28-邮箱改密与-qq-邮件配置">2026-12-28 邮箱改密与 QQ 邮件配置</h2>
 <p>主测试套件 563 项通过，企业版专项测试 222 项通过。两组覆盖范围有重叠，分别统计。测试命令见下文。</p>
 <p>在隔离临时库中用浏览器验证内部账号和订阅账号的邮箱绑定、验证码改密、新密码登录、原密码改密及忘记密码流程。主管理员启用和停用 QQ 发信使用模拟邮件服务。校验了不同用途的验证码不能互用，改密会清除旧登录会话。</p>

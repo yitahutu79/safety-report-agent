@@ -241,20 +241,37 @@ python tools/customer_api.py https://report.lijie.website/commercial/v1 ask "有
 
 ## 本人改密和邮箱找回
 
-以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。API 密钥无权调用这些账号接口。发件配置、绑定和邮箱改密均使用当前会话所属的账号域。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。
+以下路径对应综合平台。已登录操作使用本人会话，独立资料库去掉前缀 /workspace/library 并使用该域的登录凭据。API 密钥无权调用这些账号接口。按当前会话所属的账号域校验发信设置权限、邮箱绑定、验证码与密码。共用发件邮箱时两域仍独立管理账号与会话。POST 请求为同源 JSON 对象，邮箱及验证码仅通过请求体提交。
 
 | 方法与路径 | 请求字段及返回 |
 | --- | --- |
-| GET /workspace/library/api/recovery/info | 返回 configured、email_masked 和 has_password。configured 表示配置齐全，送达须另验。 |
+| GET /workspace/library/api/recovery/info | 返回 `configured`、`email_masked` 和 `has_password`。`configured` 包括可用的共用发信配置，送达须另验。`email_masked` 指当前账号已绑定的收件邮箱。 |
 | POST /workspace/library/api/password | 本人提交 username、current_password、password。凭证首次设置无旧密码。管理员重设其他授权账号时指定 user_id。成功返回 ok 和 login_required。 |
-| GET /workspace/library/api/recovery/sender | 仅本域主管理员。返回 `mode` 和脱敏地址 `masked`。模式为 `environment`（由环境变量管理）、`qq`（本域 QQ 发件邮箱）、`none`（未配置）或 `error`（读取失败）。 |
-| POST /workspace/library/api/recovery/sender | 仅本域主管理员。提交 `operation=configure`、`email`、`authorization`、`current_password`。固定向指定的 QQ 发件邮箱本身发送测试信。投递请求获接受后加密保存，返回 `ok`。停用仅提交 `operation=remove` 和 `current_password`，保留用户验证邮箱。服务器 SMTP 配置优先，不能在页面覆盖。 |
+| GET /workspace/library/api/recovery/sender | 仅本域主管理员。返回发信方式 `mode`、脱敏发件地址 `masked` 及适用的共用状态标志，见下表。 |
+| POST /workspace/library/api/recovery/sender | 仅本域主管理员。提交 `operation=configure`、`email`、`authorization`、`current_password`。固定向指定的 QQ 发件邮箱本身发送测试信。投递请求获接受后加密保存，返回 `ok`。停用仅提交 `operation=remove` 和 `current_password`，保留用户验证邮箱。`environment`、`shared` 和 `shared_unavailable` 模式不接受本接口的配置或停用操作。 |
 | POST /workspace/library/api/recovery/bind-request | 提交 email 和 current_password。校验本人密码后发送绑定码。 |
 | POST /workspace/library/api/recovery/bind-confirm | 提交 email 和 code。成功后返回 ok，绑定或更换本人邮箱。 |
 | POST /workspace/library/api/recovery/change-request | 本人登录后仅提交 `email`，必须匹配本账号已验证的完整地址。申请修改登录密码验证码，成功返回 `ok`。 |
 | POST /workspace/library/api/recovery/change-confirm | 仅提交 `email`、`code`、`password`。无需当前密码，不接受指定登录名或用户编号。新密码 6 至 256 位，不能全为空白或与登录名相同。成功返回 `ok`，登录名与绑定邮箱保留，同一账号全部旧登录会话失效。 |
 | POST /api/recovery/request?realm=internal | 无需登录。提交 realm、username、email。订阅账号将查询参数与正文的 realm 同时改为 commercial。服务可用时，对格式正确的申请统一返回 ok，账号匹配后异步投递。 |
 | POST /api/recovery/reset?realm=internal | 提交 realm、username、email、code、password。域选择规则同上。重置成功返回 ok，随后需要重新登录。 |
+
+### 发件邮箱状态
+
+| `mode` | 管理端含义 |
+| --- | --- |
+| `environment` | 当前服务由 SMTP 环境变量管理。 |
+| `qq` | 当前域已单独设置 QQ 发件邮箱。 |
+| `shared` | 订阅端使用共用发件邮箱，设置页只读。 |
+| `shared_unavailable` | 订阅端已启用共用通道，当前无法使用。请核对内部发件服务及通道。 |
+| `none` | 未配置发件服务。 |
+| `error` | 本域发件配置读取失败。 |
+
+- `publishes_shared=true` 表示内部端向订阅端提供共用通道。更换或停用发件邮箱会影响依赖该通道的用户。
+- `fallback_shared=true` 仅在订阅端已有独立 QQ 发件配置且已启用共用通道时出现。移除独立配置后将改用共用通道，此标志不代表通道当前可用。
+- 订阅端优先使用本端 SMTP 环境配置，其次为本端已保存的 QQ 发件配置。在 `shared` 和 `shared_unavailable` 模式下，`masked` 为空字符串，订阅端接口不返回内部发件地址或授权码。投递时，本机专用邮件通道接收收件地址、操作用途和验证码，按固定订阅邮件模板发信。
+
+### 验证码与错误处理
 
 独立资料库可以省略 realm，若传入则必须属于本域。code 为 8 位数字字符串，需保留开头的 0。验证码 10 分钟内有效，只能使用一次。邮箱改密与登录页找回共用同一账号的 60 秒发送间隔，重新申请后仅最新验证码可用。绑定邮箱、登录后修改密码、登录页找回密码的验证码不能互换。改密或找回成功后，客户端须重新登录。
 

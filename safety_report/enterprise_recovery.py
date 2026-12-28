@@ -208,6 +208,8 @@ class RecoveryMixin:
         return False
 
     def _deliver(self, settings, email, uid, purpose, challenge):
+        from .enterprise_mail_relay import SharedSender
+
         nonce, code = challenge
         with self.connect() as c:
             if not c.execute(
@@ -217,7 +219,12 @@ class RecoveryMixin:
             ).fetchone():
                 return False
         try:
-            send_recovery_email(settings, email, self.realm, purpose, code)
+            if isinstance(settings, SharedSender):
+                if self.realm != "commercial":
+                    raise RecoveryUnavailable("当前账号类型不能使用此发信通道")
+                settings.deliver(email, purpose, code)
+            else:
+                send_recovery_email(settings, email, self.realm, purpose, code)
         except Exception:  # noqa: BLE001 - provider errors may contain credentials or addresses
             # A provider error may contain the recipient or part of the SMTP exchange.
             # Invalidate only the failed delivery, keeping its resend cooldown.
