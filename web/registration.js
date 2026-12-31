@@ -198,7 +198,8 @@ window.setupCustomerRegistration = function (loginForm, usernameField, passwordF
       }
       fields.username.value = usernameField.value.trim();
       passwordField.value = "";
-      loginForm.querySelector("details input").value = "";
+      const credential = loginForm.querySelector("details input");
+      if (credential) credential.value = "";
       loginForm.querySelector("#login-error").textContent = "";
       loginForm.hidden = true;
       form.hidden = false;

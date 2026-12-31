@@ -828,6 +828,14 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
         # Time-bound questions must not silently fall back to unrelated parts of the file.
         from .video_search import prioritize_video, question_time, single_character_matches, time_distance
         at = question_time(query) if match_mode == "hybrid" else None
+        fact_qa = qa and not reusable and not report and match_mode == "hybrid" and at is None
+        engine = "native"
+        if fact_qa and self.realm == "internal":
+            from .qa_openrag import profile
+            engine = profile()
+            if engine != "native" and os.getenv("ANSHE_QA_RERANK_DIR"):
+                raise ValueError("启用开源检索对照时需关闭旧的独立重排开关")
+        trace = {"engine": engine}
         allowed_ids = set(filters.get("ids", []))
         for d in docs:
             if allowed_ids and d["id"] not in allowed_ids:
@@ -890,7 +898,17 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                     continue
                 if report and status != "current":
                     continue
-            for i, ch in enumerate(json.loads(self.open(r[0], aad))):
+            doc_chunks = json.loads(self.open(r[0], aad))
+            if fact_qa:
+                # Bind parent context only inside one approved document revision.
+                from .enterprise_ingest import qa_context
+                # Context references must use the same revision-scoped IDs as the
+                # search output, not the parser's local block fingerprints.
+                doc_chunks = qa_context([
+                    {**part, "id": f"{d['id']}:{d['current_revision']}:{pos}"}
+                    for pos, part in enumerate(doc_chunks)
+                ])
+            for i, ch in enumerate(doc_chunks):
                 if at is not None:
                     gap = time_distance(ch, at)
                     if gap is None:
@@ -917,13 +935,36 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                         else "project",
                     }
                 )
+        computed = None
+        planning_pool = ()
+        if engine == "open":
+            from .qa_docling import apply_docling_context
+            from .qa_openrag import structured_review
+            enriched = apply_docling_context(chunks)
+            trace["docling_records"] = sum(
+                old.get("source_heading") != new.get("source_heading") or old["text"] != new["text"]
+                for old, new in zip(chunks, enriched, strict=True)
+            )
+            chunks = enriched
+            if structured_review():
+                from .qa_openrag import compute_answer
+                # Keep distinct rows until key uniqueness has been checked.
+                planning_pool = chunks
+                computed = compute_answer(query, chunks, limit)
         seen = set()
         unique = []
         for chunk in chunks:
             # Two libraries may contain the same official revision.
             locator = chunk.get("locator") or ""
+            # Identical PDF lines can belong to different tables or transport
+            # modes, even on one page. Retain positions inside each QA revision.
+            position = locator if locator.startswith(("video[", "xl/worksheets/", "CAD/")) or (
+                reusable and locator.startswith("body[")
+            ) else ""
+            if fact_qa and chunk.get("library") == "internal" and locator.startswith("page["):
+                position = (locator, chunk.get("offset", chunk["id"]))
             key = (chunk.get("source_url") or chunk["document_id"], chunk.get("source_heading"),
-                   chunk.get("text", ""), locator if locator.startswith(("video[", "xl/worksheets/", "CAD/")) or (reusable and locator.startswith("body[")) else "")
+                   chunk.get("text", ""), position)
             if key not in seen:
                 seen.add(key)
                 unique.append(chunk)
@@ -945,6 +986,10 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
             mode, warning = "video_time", ""
         elif match_mode != "hybrid":
             result, mode, warning = chunks[:limit], match_mode, ""
+        elif computed is not None:
+            from .qa_openrag import ComputedRows
+            mode, answer = computed
+            result, warning = ComputedRows(query, answer), ""
         else:
             originals = {c["id"]: c for c in chunks}
             indexed = [{**c, "text": c["source_heading"] + "\n" + c["text"]}
@@ -962,8 +1007,12 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                 try:
                     from .rag_workbench import expand_source_context
 
+                    options = {}
+                    if engine == "open":
+                        from .qa_openrag import fusion
+                        options["fusion"] = fusion(query, trace)
                     result = expand_source_context(
-                        chunks, [originals[c["id"]] for c in index.search(query, max(limit * 3, 20))],
+                        chunks, [originals[c["id"]] for c in index.search(query, max(limit * 3, 20), **options)],
                         query, limit
                     )
                     mode = (
@@ -972,9 +1021,49 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                     warning = index.semantic_error
                 finally:
                     index.close()
-        if not report and not reusable and match_mode == 'hybrid' and at is None and literal is None and articles is None and cells is None:
+        if fact_qa and mode in {"hybrid", "keyword"}:
+            from .qa_ranking import rerank
+            notices = []
+            result = rerank(query, chunks, result, limit, warnings=notices)
+            if engine != "native":
+                from .qa_openrag import balance_sources, rerank_local
+                if engine == "open":
+                    result = balance_sources(query, chunks, result, limit, trace)
+                result = rerank_local(query, result, trace)
+                if engine == "open" and structured_review():
+                    from .qa_followup import period_evidence, supplement
+                    from .qa_links import linked_rows
+                    result = supplement(query, chunks, result, limit, trace)
+                    result = period_evidence(query, chunks, result, limit, trace)
+                    result = linked_rows(query, chunks, result, limit, trace)
+            if notices:
+                warning = " ".join(filter(None, [warning, *notices]))
+        if computed is None and not report and not reusable and match_mode == 'hybrid' and at is None and literal is None and articles is None and cells is None:
             result = prioritize_video(chunks, result, query, limit)
-        refs = sorted({f"{x['document_id']}:v{x['document_revision']}" for x in result})
+        audited = result
+        if fact_qa and planning_pool and computed is None and mode in {"hybrid", "keyword"}:
+            from .qa_adaptive import select_project
+            from .qa_plan_rows import PlanRows, attach
+            project = select_project(query, planning_pool, result, allowed_ids, trace)
+            if project is not None and not all(
+                self.can_read_text(u, self.document(row["document_id"])) for row in project.scope
+            ):
+                trace.pop("adaptive", None)
+                project = None
+            result = attach(query, planning_pool, result, limit, trace, entity_titles=project is not None)
+            if project is not None:
+                project.ranked = result
+                result = project
+                audited = project.scope
+            elif isinstance(result, PlanRows):
+                audited = [*result, *result.sources.values()]
+            else:
+                from .qa_linked_evidence import linked_evidence
+                linked = linked_evidence(query, planning_pool, result, limit)
+                if linked and linked.readable(self, u):
+                    result = audited = linked
+                    trace["linked_evidence"] = len(linked)
+        refs = sorted({f"{x['document_id']}:v{x['document_revision']}" for x in audited})
         self.audit(u["id"], "qa_retrieve" if qa else "search", ",".join(refs) or "0")
         if not qa:
             # Only the trusted Q&A service may consume restricted chunks in memory.
@@ -996,6 +1085,9 @@ CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,name TEXT NOT NULL,price_ce
                 elif not reusable:
                     visible.append({k: hit[k] for k in safe_keys if k in hit})
             result = visible
+        if engine != "native":
+            trace.setdefault("skip", "" if trace.get("bge_pairs") else mode)
+            return {"results": result, "mode": mode, "warning": warning, "retrieval_trace": trace}
         return {"results": result, "mode": mode, "warning": warning}
 
     def audit_page(self, u, filters):

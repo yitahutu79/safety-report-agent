@@ -42,7 +42,7 @@ def spreadsheet_matches(query, chunks):
             continue
         if files and chunk.get("source") not in files:
             continue
-        for cell in re.split(r" \| (?=[A-Za-z]{1,3}\d+=)", chunk.get("text", "")):
+        for cell in re.split(r" \| (?=[A-Za-z]{1,3}\d+=)", chunk.get("raw_text") or chunk.get("text", "")):
             key, _, value = cell.partition("=")
             if key.strip().upper() == coordinate and value.strip():
                 hits.append({**chunk, "text": cell, "cell_address": coordinate,

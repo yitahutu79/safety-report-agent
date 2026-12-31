@@ -12,7 +12,7 @@
       <form id="login-form" class="login-box">
         <img src="/assets/brand-mark.svg" width="42" height="42" alt="" />
         <h1>企业资料库</h1>
-        <p>连接当前独立实例，管理资料与知识。</p>
+        <p id="login-hint">连接当前独立实例，管理资料与知识。</p>
         <label
           >登录名<input
             name="username"
@@ -25,7 +25,7 @@
             autocomplete="current-password"
             required /></label
         ><button class="primary">登录</button>
-        <details>
+        <details id="credential-login" hidden>
           <summary>首次使用或凭据登录</summary>
           <p>
             管理员首次使用启动器生成的凭据连接，在账号设置中建立登录名和密码。

@@ -18,6 +18,10 @@ class ModelDeadlineExceeded(ValueError):
     pass
 
 
+class ModelRequestTimeout(ValueError):
+    """A socket timeout is distinct from exceeding the total generation budget."""
+
+
 class ModelOutputFormatError(ValueError):
     """The provider responded, but did not supply usable structured output."""
 
@@ -188,9 +192,11 @@ def request_json(config, suffix, body=None, timeout=240, cancel_event=None, trus
         message = {401: '密钥不正确或与服务地域不匹配', 403: '没有此模型的使用权限',
                    404: '服务地址或模型 ID 不正确', 429: '请求过于频繁或额度不足'}.get(exc.code, '请检查供应商服务状态')
         raise ValueError(f'模型服务 HTTP {exc.code}：{message}') from None
-    except (urllib.error.URLError, TimeoutError):
+    except (urllib.error.URLError, TimeoutError) as exc:
         if cancel_event and cancel_event.is_set():
             raise GenerationCancelled() from None
+        if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+            raise ModelRequestTimeout("本次模型请求超时，请检查推理耗时和连接状态") from None
         raise ValueError('模型服务连接失败或超时，请检查地址和网络') from None
     except (UnicodeError, json.JSONDecodeError):
         if cancel_event and cancel_event.is_set():

@@ -29,6 +29,7 @@ CREATE TABLE notices(id TEXT PRIMARY KEY,title TEXT NOT NULL,content TEXT NOT NU
 CREATE TABLE operations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,state TEXT NOT NULL,progress TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL);
 
 CREATE TABLE orders(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,period TEXT NOT NULL,amount_cents INTEGER NOT NULL,days INTEGER NOT NULL,entitlements TEXT NOT NULL,status TEXT NOT NULL,trade_no TEXT UNIQUE,created REAL NOT NULL,paid_at REAL,expires REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS orders_expiry ON orders(expires) WHERE status='pending';
 
 CREATE TABLE organizations(id TEXT PRIMARY KEY,name TEXT NOT NULL,owner_id TEXT NOT NULL,seats INTEGER NOT NULL DEFAULT 1);
 

@@ -16,6 +16,7 @@ const $ = (s) => document.querySelector(s),
     );
 const state = {
   token: "",
+  privatePasswordLogin: false,
   user: null,
   status: null,
   docs: [],
@@ -503,7 +504,7 @@ async function connect() {
   $("nav").innerHTML = nav
     .map(
       (k) =>
-        `<a href="#${k}" data-page="${k}"><img src="${window.ANSHE_EMBEDDED ? '/workspace/library' : ''}/assets/ui-icons/${routes[k][2]}.svg" alt="">${routes[k][0]}</a>`,
+        `<a href="#${k}" data-page="${k}"><img src="${window.ANSHE_EMBEDDED ? '/workspace/library' : ''}/assets/ui-icons/${routes[k][2]}.svg" alt="">${k === "settings" && state.privatePasswordLogin ? "账号设置 · 邮箱改密" : routes[k][0]}</a>`,
     )
     .join("");
   state.page = nav.includes(location.hash.slice(1)) ? location.hash.slice(1) : nav[0];
@@ -514,7 +515,9 @@ async function render() {
   clearTimeout(state.poll);
   const r = routes[state.page];
   $("#page-title").textContent = r[0];
-  $("#page-description").textContent = r[1];
+  $("#page-description").textContent = state.page === "settings" && state.privatePasswordLogin
+    ? "在这里修改登录密码、绑定邮箱。绑定后可用邮箱验证码修改或找回密码。"
+    : r[1];
   for (const a of $("nav").children)
     a.setAttribute(
       "aria-current",
@@ -1938,9 +1941,9 @@ const actions = {
       const v = Object.fromEntries(f);
       v.expires = v.expires ? Date.parse(v.expires + "+08:00") / 1000 : 0;
       const result = await api("/api/users", v);
-      message(
-        "账号已创建，请使用设置的登录名和密码登录。访问凭据仅创建时返回，请受控保管。",
-      );
+      message(state.privatePasswordLogin
+        ? "账号已创建，请使用设置的登录名和密码登录。"
+        : "账号已创建，请使用设置的登录名和密码登录。访问凭据仅创建时返回，请受控保管。");
       return result;
     }),
   offboard: async (id) => {
@@ -2852,7 +2855,7 @@ $("#login-form").onsubmit = async (e) => {
     b.disabled = false;
   }
 };
-$("#connect").onclick = async () => {
+async function connectWithCredential() {
   state.token = $("#bootstrap-token").value.trim();
   try {
     await connect();
@@ -2861,7 +2864,7 @@ $("#connect").onclick = async () => {
     $("#login-error").textContent = e.message;
     state.token = "";
   }
-};
+}
 $("#logout").onclick = async () => {
   try {
     if (state.activeTask)
@@ -2882,12 +2885,22 @@ $("#logout").onclick = async () => {
 };
 
 if (!window.ANSHE_EMBEDDED) {
+  const form = $("#login-form");
+  window.setupPasswordRecovery?.(form, form.elements.username, form.elements.password);
   api("/api/login-options").then((options) => {
-    const form = $("#login-form");
+    if (options.private_password_login === true) {
+      state.privatePasswordLogin = true;
+      $("#credential-login").remove();
+      $("#login-hint").textContent = "首次登录后，请在「账号设置」修改密码并绑定邮箱。";
+      return;
+    }
+    $("#connect").onclick = connectWithCredential;
+    $("#credential-login").hidden = false;
     if (options.registration_enabled)
       window.setupCustomerRegistration(form, form.elements.username, form.elements.password);
-    window.setupPasswordRecovery(form, form.elements.username, form.elements.password);
-  }).catch(() => {});
+  }).catch(() => {
+    $("#login-hint").textContent = "登录选项加载失败。仍可使用登录名和密码，或刷新页面重试。";
+  });
 }
 if (window.ANSHE_EMBEDDED) {
   connect().catch((error) => {

@@ -13,15 +13,23 @@ from .enterprise_recovery import RecoveryUnavailable
 from .assets import VIDEO, VIDEO_LIMIT
 
 
-def local_completion(url, model):
+def local_completion(url, model, *, timeout=120):
+    """Set a per-request limit for this reader only, including CPU test runs."""
+    if type(timeout) is not int or not 1 <= timeout <= 900:
+        raise ValueError("模型请求时限应为 1 至 900 秒的整数")
     url = private_model_url(url)
 
     def complete(system, payload, config, **kw):
-        system += "\n严格只回答问题所要求的范围，不额外扩展其他条款、企业结论或生效状态；一个段落只陈述有对应引用支持的事实。"
+        planning = (config or {}).get("qa_plan_cells")
+        if planning is None:
+            system += "\n严格只回答问题所要求的范围，不额外扩展其他条款、企业结论或生效状态；一个段落只陈述有对应引用支持的事实。"
         evidence = payload.get("evidence", [])
         aliases = {f"E{i}": item["id"] for i, item in enumerate(evidence, 1)}
         payload = {**payload, "evidence": [{**item, "id": label}
                                           for label, item in zip(aliases, evidence)]}
+        # Repeated empty metadata consumes a substantial part of a local context.
+        payload["evidence"] = [{k: v for k, v in row.items() if v and k not in ("source_url",)}
+                               for row in payload["evidence"]]
         video = bool(evidence) and all(str(item.get("locator", "")).startswith("video[")
                                        for item in evidence)
         if video:
@@ -29,6 +37,13 @@ def local_completion(url, model):
                        "只回答片段支持的内容，无法判断未识别到的画面或整部视频情节。"
                        "用一到两个简短段落概括，每段引用最相关的一至两个短编号，如 E1。"
                        "时间和文件由界面自动显示，不抄入正文。")
+        wire = payload
+        if (planning is None and (config or {}).get("qa_full_project") is True
+                and os.getenv("ANSHE_QA_COMPACT_PROJECT") == "1"):
+            from .qa_compact_project import compact
+            wire = compact(payload)
+            if wire is not payload:
+                system += "\n每个文件的 blocks 为有序的[引用编号,位置,原文]。引用只用对应的 E 编号。"
         body = {
             "reasoning_effort": "none",
             "think": False,
@@ -36,7 +51,7 @@ def local_completion(url, model):
             "model": model,
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(wire, ensure_ascii=False, separators=(",", ":"))},
             ],
             "max_tokens": 640 if video else 2500,
             "temperature": 0.1,
@@ -83,37 +98,73 @@ def local_completion(url, model):
                 },
             },
         }
-        from .provider import request_json
+        from .provider import ModelOutputFormatError, ModelOutputTruncated, request_json
 
+        if planning is not None:
+            from .qa_program import schema
+            body["response_format"] = schema(planning, payload.get("question", ""))
+            body["max_tokens"] = 640
         event = kw.get("cancel_event")
         body["stream"] = event is not None
         parsed = request_json(
             {"base_url": url, "model": model, "api_key": ""},
             "/chat/completions",
             body,
-            timeout=120,
+            timeout=timeout,
             cancel_event=event,
             trust_environment=False,
         )
-        choice = parsed["choices"][0]
+        try:
+            choice = parsed["choices"][0]
+            if not isinstance(choice, dict):
+                raise ValueError("本机模型未返回有效的候选项")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ValueError("本机模型未返回有效的候选项") from exc
         if choice.get("finish_reason") == "length":
-            raise ValueError("模型输出达到长度限制，本次未作为完整结果保存，请缩小任务")
-        result = json.loads(choice["message"]["content"])
+            raise ModelOutputTruncated("模型输出达到长度限制，本次未作为完整结果保存，请缩小任务")
+        try:
+            result = json.loads(choice["message"]["content"])
+        except (KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise ModelOutputFormatError("本机模型未返回有效的问答内容") from exc
         if not isinstance(result, dict):
-            raise ValueError("本机模型未返回有效的问答对象")
+            raise ModelOutputFormatError("本机模型未返回有效的问答对象")
+        if planning is not None:
+            return result
         for paragraph in result.get("paragraphs") or []:
             if isinstance(paragraph, dict) and isinstance(paragraph.get("evidence_ids"), list):
                 refs = paragraph["evidence_ids"]
-                if any(not isinstance(ref, str) or ref not in aliases for ref in refs):
-                    raise ValueError("模型引用了不存在的资料片段，请重试")
+                if not refs or any(not isinstance(ref, str) or ref not in aliases for ref in refs):
+                    raise ModelOutputFormatError("模型引用了不存在的资料片段，请重试")
                 paragraph["evidence_ids"] = list(dict.fromkeys(aliases[ref] for ref in refs))
+                # Strip only citation annotations that match already validated IDs.
+                # A bare E-number can be equipment nomenclature, so preserve it.
+                if refs and isinstance(paragraph.get("text"), str):
+                    ref = "(?:" + "|".join(map(re.escape, set(refs))) + ")"
+                    group = ref + r"(?:\s*[,，、]\s*" + ref + ")*"
+                    paragraph["text"] = re.sub(
+                        r"[（(\[【]\s*(?:证据|来源|引用)?\s*[:：]?\s*" + group + r"\s*[）)\]】]",
+                        "", paragraph["text"]
+                    ).strip()
         return result
 
+    complete.qa_planning = True
     return complete
 
 
-def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None):
+def _service_reader(url, model):
+    """Allow a CPU deployment to opt in to longer calls without changing test readers."""
+    limit = os.getenv("ENTERPRISE_MODEL_TIMEOUT", "").strip()
+    if not limit:
+        return local_completion(url, model)
+    if not re.fullmatch(r"[1-9][0-9]{0,2}", limit) or int(limit) > 900:
+        raise ValueError("ENTERPRISE_MODEL_TIMEOUT 应为 1 至 900 的整数秒")
+    return local_completion(url, model, timeout=int(limit))
+
+
+def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None, *,
+            private_password_login=False):
     from .enterprise_payments import manual_codes
+    pinned_model = os.getenv("ANSHE_PRIVATE_QA_PINNED") == "1"
     codes = manual_codes() if store.realm == "commercial" else {}
     channels = list(codes)
     if gateway:
@@ -284,7 +335,10 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                         kind=kind,
                     )
                 if path == "/api/login-options" and not post:
-                    return self.reply({"registration_enabled": store.registration_enabled()})
+                    options = {"registration_enabled": store.registration_enabled()}
+                    if private_password_login:
+                        options["private_password_login"] = True
+                    return self.reply(options)
                 if path in {"/api/recovery/request", "/api/recovery/reset"} and post:
                     if self.headers.get("Sec-Fetch-Site") == "cross-site":
                         raise Forbidden("禁止跨站操作")
@@ -499,20 +553,24 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                 if path == "/api/model":
                     store.admin(u)
                     if post:
-                        model_url = private_model_url(v["url"])
-                        model = str(v["model"])
-                        if not model or len(model) > 200:
+                        if pinned_model:
+                            raise Forbidden("本实例由启动脚本指定模型，禁止在网页中更改")
+                        new_url = private_model_url(v["url"])
+                        new_model = str(v["model"])
+                        if not new_model or len(new_model) > 200:
                             raise ValueError("模型名称无效")
+                        reader = _service_reader(new_url, new_model)
                         target = store.root / "model-config.aesgcm"
                         target.write_bytes(
                             store.seal(
-                                json.dumps({"url": model_url, "model": model}).encode(),
+                                json.dumps({"url": new_url, "model": new_model}).encode(),
                                 store.realm + ":model-config",
                             )
                         )
                         os.chmod(target, 0o600)
+                        model_url, model = new_url, new_model
                         if jobs:
-                            jobs.complete = local_completion(model_url, model)
+                            jobs.complete = reader
                         store.audit(u["id"], "model_config")
                     return self.reply({"url": model_url, "model": model})
                 if path == "/api/status" and not post:
@@ -967,7 +1025,7 @@ def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None)
                         kwargs["filters"] = v["filters"]
                     evidence = store.search(u, query, **kwargs)["results"]
                     answer = answer_question(
-                        query, evidence, {}, store=store, user=u, complete=local_completion(model_url, model)
+                        query, evidence, {}, store=store, user=u, complete=_service_reader(model_url, model)
                     )
                     store.auth(token)
                     return self.reply(
@@ -1123,11 +1181,36 @@ def main():
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--key-file", type=Path, required=True)
     p.add_argument("--init", action="store_true")
+    p.add_argument("--private-password-login", action="store_true")
+    p.add_argument("--init-private-login-only", action="store_true")
     p.add_argument("--port", type=int, default=8871)
     p.add_argument("--bind", default="127.0.0.1")
     p.add_argument("--tls-cert", type=Path)
     p.add_argument("--tls-key", type=Path)
     a = p.parse_args()
+    pinned_model = os.getenv("ANSHE_PRIVATE_QA_PINNED") == "1"
+    url = os.environ.get("ENTERPRISE_MODEL_URL", "")
+    model = os.environ.get("ENTERPRISE_MODEL_ID", "")
+    if a.init_private_login_only and not a.private_password_login:
+        p.error("初始化本机登录仅限独立私有问答")
+    if a.private_password_login:
+        from .private_qa_login import check_location, initial_hash, prepare_login
+        if (a.realm != "internal" or not pinned_model or a.bind != "127.0.0.1"
+                or os.getenv("ENTERPRISE_TRUSTED_PROXY")):
+            p.error("私有问答初始账号只能用于本机回环地址，禁止代理或对外发布")
+        try:
+            check_location(a.data, a.key_file, a.port)
+            if a.init:
+                initial_hash(a.key_file)
+        except ValueError as exc:
+            p.error(str(exc))
+    if pinned_model:
+        if os.path.lexists(a.data / "model-config.aesgcm"):
+            p.error("资料库已有模型配置，禁止覆盖或自动切换模型")
+        endpoint = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/v1", url)
+        if (a.bind != "127.0.0.1" or not model.strip()
+                or not endpoint or int(endpoint[1]) > 65535):
+            p.error("固定模型模式需要本机回环地址、模型端口和模型名称")
     if a.init:
         if a.key_file.exists():
             p.error("密钥已存在，禁止覆盖")
@@ -1138,6 +1221,11 @@ def main():
     store = EnterpriseStore(a.data, a.realm, a.key_file.read_bytes())
     from .enterprise_mail_relay import configure_library
     configure_library(store)
+    if a.private_password_login:
+        if prepare_login(store, a.key_file, create=a.init):
+            print("本机主管理员 admin 已启用，请登录后在账号设置中修改初始密码。")
+        if a.init or a.init_private_login_only:
+            return
     if a.init:
         result = store.bootstrap()
         target = a.key_file.with_suffix(".admin.json")
@@ -1146,9 +1234,7 @@ def main():
             json.dump(result, f)
         print("初始化完成。主管理员凭据保存在权限600的文件：", target)
         return
-    url = os.environ.get("ENTERPRISE_MODEL_URL", "")
-    model = os.environ.get("ENTERPRISE_MODEL_ID", "")
-    if (store.root / "model-config.aesgcm").exists():
+    if not pinned_model and (store.root / "model-config.aesgcm").exists():
         config = json.loads(
             store.open(
                 (store.root / "model-config.aesgcm").read_bytes(),
@@ -1187,13 +1273,14 @@ def main():
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     from .enterprise_jobs import Jobs
 
-    jobs = Jobs(store, local_completion(url, model) if url and model else None)
+    jobs = Jobs(store, _service_reader(url, model) if url and model else None)
     jobs.start_scheduler()
     print(
         f"独立{a.realm}服务 {'https' if a.tls_cert else 'http'}://{a.bind}:{a.port}；不是原报告Demo服务"
     )
     server = ThreadingHTTPServer(
-        (a.bind, a.port), handler(store, url, model, jobs, gateway, wechat)
+        (a.bind, a.port), handler(store, url, model, jobs, gateway, wechat,
+                                  private_password_login=a.private_password_login)
     )
     if bool(a.tls_cert) != bool(a.tls_key):
         p.error("HTTPS必须同时配置证书和私钥")

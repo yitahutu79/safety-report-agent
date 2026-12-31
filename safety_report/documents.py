@@ -55,6 +55,9 @@ def read_docx(path):
                 rows,layout=read_table(element)
                 blocks.append({"kind": "table", "locator": f"body[{index}]", "rows": rows,"table_layout":layout,"table_has_objects":any(element.find(".//"+W+tag) is not None for tag in ("drawing","pict","object","tbl")),
                                "text": "\n".join(" | ".join(row) for row in rows)})
+                # These Word elements are not represented by the flat cell text.
+                if any(element.find(".//"+W+tag) is not None for tag in ("hMerge", "br", "cr", "tab")):
+                    blocks[-1]["table_complex"] = True
         sections = []
         for section in root.findall(".//w:sectPr", NS):
             sections.append({child.tag.split("}")[-1]: {k.split("}")[-1]: v for k, v in child.attrib.items()}
@@ -332,7 +335,7 @@ class HybridEvidenceIndex(EvidenceIndex):
             self.client.upload_collection(self.collection, vectors=vectors, ids=ids, payload=payload)
             self.changes["written"] = len(ids)
 
-    def search(self, query, limit=10):
+    def search(self, query, limit=10, *, fusion=None):
         lexical = super().search(query, max(limit * 3, 20))
         semantic = []
         if self.client:
@@ -342,6 +345,8 @@ class HybridEvidenceIndex(EvidenceIndex):
                 semantic = [self.by_id[self.point_ids[str(point.id)]] for point in points if str(point.id) in self.point_ids]
             except Exception as exc:
                 self.semantic_error = str(exc)[:400]
+        if fusion is not None:
+            return fusion(self, lexical, semantic, limit)
         # Reciprocal Rank Fusion 让语义近似和精确法规/参数词都能进入候选集。
         scores = defaultdict(float)
         for ranked in (lexical, semantic):

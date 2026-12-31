@@ -41,5 +41,6 @@ deploy/enterprise/models/
 deploy/enterprise/.env
 
 .venv-enterprise/
+.venv-openrag/
 .impeccable/enterprise-review/
 .impeccable/enterprise-first-viewport/

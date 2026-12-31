@@ -1,0 +1,4 @@
+# Optional local QA experiment. Install alongside requirements-enterprise.txt.
+haystack-ai==2.31.1
+docling-slim[format-docx,format-xlsx]==2.159.2
+docling-core==2.110.0

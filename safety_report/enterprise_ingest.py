@@ -1,11 +1,17 @@
 """Local format adapters. Unsupported formats fail explicitly, never invent content."""
 
-from pathlib import Path
 import posixpath
-import zipfile, tempfile
-from defusedxml import ElementTree as ET
 import re
+import tempfile
+import zipfile
+from pathlib import Path
+
+from defusedxml import ElementTree as ET
+
 from .documents import block_chunks, parse_file
+from .enterprise_structure import attach_table_rows, qa_context
+
+__all__ = ["heading_level", "parse", "qa_context", "section_chunks"]
 
 
 def heading_level(line):
@@ -26,6 +32,7 @@ def section_chunks(document, pdf):
         for block in document["blocks"]:
             if block.get("kind") == "paragraph" and not block.get("level"):
                 block["level"] = heading_level(block["text"])
+        attach_table_rows(document)
         return attach_section_context(document)["chunks"]
 
     # One page can span several sections, and a section can continue on later pages.
@@ -72,7 +79,66 @@ def _worksheet_info(archive):
     return info
 
 
+def _date_styles(archive):
+    """Identify formatted Excel dates without guessing from the magnitude of numbers."""
+    from openpyxl.styles.numbers import (
+        BUILTIN_FORMATS,
+        is_date_format,
+        is_timedelta_format,
+    )
+    from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH
+
+    epoch = WINDOWS_EPOCH
+    if "xl/workbook.xml" in archive.namelist():
+        props = ET.fromstring(archive.read("xl/workbook.xml")).find("{*}workbookPr")
+        if props is not None and props.get("date1904", "").lower() in {"true", "1"}:
+            epoch = MAC_EPOCH
+    dates = set()
+    if "xl/styles.xml" in archive.namelist():
+        styles = ET.fromstring(archive.read("xl/styles.xml"))
+        formats = {int(node.get("numFmtId")): node.get("formatCode", "")
+                   for node in styles.findall("{*}numFmts/{*}numFmt")}
+        for i, xf in enumerate(styles.findall("{*}cellXfs/{*}xf")):
+            key = int(xf.get("numFmtId", 0))
+            code = formats.get(key, BUILTIN_FORMATS.get(key, ""))
+            if (is_date_format(code) and not is_timedelta_format(code)
+                    and re.search("[yd]", re.sub(r'"[^"]*"|\[[^]]*\]', "", code), re.IGNORECASE)):
+                dates.add(str(i))
+    return dates, epoch
+
+
+def _date_value(text, epoch):
+    from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_excel
+
+    try:
+        number = float(text)
+        if not 0 <= number < 3_000_000 or (epoch == WINDOWS_EPOCH and 60 <= number < 61):
+            return text  # Excel's fictitious leap day has no unambiguous ISO date.
+        date = from_excel(number, epoch)
+        if number < 1:
+            if epoch != MAC_EPOCH:
+                return text
+            date = epoch.combine(epoch.date(), date)
+        return date.isoformat(sep=" ") if date.time() != date.min.time() else date.date().isoformat()
+    except (OverflowError, ValueError, TypeError):
+        return text
+
+
 def parse(path, checkpoint=None):
+    path = Path(path)
+    chunks = _parse_native(path, checkpoint)
+    if path.suffix.lower() in {".docx", ".xlsx"}:
+        from .qa_openrag import profile, structured_review
+        if profile() == "open":
+            from .qa_docling import parse_with_docling
+            chunks, _ = parse_with_docling(path, chunks)
+            if path.suffix.lower() == ".xlsx" and structured_review():
+                from .qa_table_totals import seal_count_scope
+                chunks = seal_count_scope(chunks)
+    return chunks
+
+
+def _parse_native(path, checkpoint=None):
     path = Path(path)
     ext = path.suffix.lower()
     if ext in {".pdf", ".docx", ".txt", ".md", ".json", ".csv"}:
@@ -81,7 +147,14 @@ def parse(path, checkpoint=None):
             return section_chunks(document, ext == ".pdf")
         return document["chunks"]
     chunks = []
-    from .enterprise_media import IMAGES, VIDEO, video_text, cad_text, convert_office, ocr
+    from .enterprise_media import (
+        IMAGES,
+        VIDEO,
+        cad_text,
+        convert_office,
+        ocr,
+        video_text,
+    )
 
     if ext in VIDEO:
         chunks = video_text(path, checkpoint)
@@ -92,7 +165,7 @@ def parse(path, checkpoint=None):
             target = convert_office(
                 path, Path(tmp), {".doc": "docx", ".xls": "xlsx", ".ppt": "pptx"}[ext]
             )
-            chunks = parse(target, checkpoint)
+            chunks = _parse_native(target, checkpoint)
     elif ext in {".xlsx", ".pptx"}:
         with zipfile.ZipFile(path) as z:
             if sum(x.file_size for x in z.infolist()) > 150_000_000:
@@ -108,6 +181,7 @@ def parse(path, checkpoint=None):
             else:
                 ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
                 sheets = _worksheet_info(z)
+                date_styles, epoch = _date_styles(z)
                 strings = []
                 if "xl/sharedStrings.xml" in z.namelist():
                     strings = [
@@ -125,9 +199,13 @@ def parse(path, checkpoint=None):
                         cells = []
                         for c in row.findall("x:c", ns):
                             v = c.find("x:v", ns)
-                            text = v.text if v is not None else "".join(c.itertext())
+                            text = v.text if v is not None else "".join(
+                                t.text or "" for t in c.findall(".//x:is//x:t", ns)
+                            )
                             if c.get("t") == "s":
                                 text = strings[int(text)]
+                            elif text and c.get("t", "n") == "n" and c.get("s", "0") in date_styles:
+                                text = _date_value(text, epoch)
                             cells.append(c.get("r", "") + "=" + str(text or ""))
                         chunks.append(
                             {
