@@ -1464,6 +1464,51 @@ def conflicting_dimensions(question, text):
     )
 
 
+def _confirmed_count_request(message, question, verified, known):
+    """Only dismiss a repeated request for the literal count in one cited sentence."""
+    if len(verified) != 1 or len(verified[0]["evidence_ids"]) != 1:
+        return False
+    q = re.sub(r"\s+", "", question)
+    parts = re.fullmatch(
+        r"([\u4e00-\u9fffA-Za-z]{2,24}?)(共有|一共有|有|配有|共计|存有)"
+        r"(?:多少|几)([台套个件辆张箱根条本只座名份])([\u4e00-\u9fff]{1,18})"
+        r"[？?]?(?:请用(?:阿拉伯)?数字回答[。.]?)?", q,
+    )
+    if not parts or re.search(r"或|及|分别|预计|暂定|估计|可能|不|未|无|最[多少]|至少|上限|下限", q):
+        return False
+    subject, verb, unit, item = parts.groups()
+    requested = re.fullmatch(
+        r"(?:需要?|缺少|请提供)(?:E[0-9]+或)?(?:其他|更多)?(?:明确|直接|具体)?的?"
+        r"(?:来源|证据|资料)(?:来|以)?(?:确认|证明|核实|说明)(.+?)[。.]?",
+        re.sub(r"\s+", "", message),
+    )
+    if not requested or requested[1] not in {
+        subject + sep + item + end + noun
+        for sep in ("", "的") for end in ("", "的") for noun in ("数量", unit + "数")
+    }:
+        return False
+    uid = verified[0]["evidence_ids"][0]
+    cited = known[uid]
+    if cited.get("article_label") or cited.get("library") != "internal":
+        return False
+
+    def sentence(text):
+        return re.sub(r"\s+", "", text).removesuffix("。")
+
+    fact = sentence(cited["text"])
+    if not re.fullmatch(subject + verb + r"[0-9]+" + unit + item, fact):
+        return False
+    if sentence(verified[0]["text"].replace("**", "")) != fact:
+        return False
+    # Do not suppress a clarification if another retrieved record concerns
+    # the same subject and item, including a different revision or unit.
+    for other in known.values():
+        text = sentence(other["text"])
+        if subject in text and item in text and text != fact:
+            return False
+    return True
+
+
 def redundant_request(message, question, verified, known):
     """Recognize a redundant document request only against a verified source.
 
@@ -1474,6 +1519,8 @@ def redundant_request(message, question, verified, known):
         r"版本|原件|全文|记录|是否实施|现场|实测|现行|有效期|另需|补充资料", question
     ):
         return False
+    if _confirmed_count_request(message, question, verified, known):
+        return True
     description = re.fullmatch(
         r"(.{4,100})中关于([\u4e00-\u9fff]{4,16})的(?:具体|详细)(?:描述|说明|表述)[。]?",
         message,
