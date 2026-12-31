@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically reconsider the device for company model %i
+
+[Timer]
+OnActiveSec=2s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

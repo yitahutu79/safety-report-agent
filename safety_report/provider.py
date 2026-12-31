@@ -7,6 +7,7 @@ import urllib.request
 import threading
 import time
 from contextvars import ContextVar
+from . import deployed_qa
 
 CALL_STATS = ContextVar("model_call_stats", default=None)
 
@@ -54,6 +55,8 @@ def cancel_request(cancel_event):
 
 
 def environment_config():
+    if deployed_qa.enabled():
+        return deployed_qa.model_config()
     return {'id': 'environment', 'name': '管理员环境配置', 'provider': 'custom',
             'base_url': os.environ.get('LLM_BASE_URL', ''), 'model': os.environ.get('LLM_MODEL', ''),
             'api_key': os.environ.get('LLM_API_KEY', ''), 'json_mode': os.environ.get('LLM_JSON_MODE', '1') == '1'}
@@ -76,6 +79,8 @@ def validate_config(config, require_model=True):
     if parsed.scheme == 'http' and parsed.hostname not in {'localhost', '127.0.0.1', '::1'}:
         raise ValueError('非本机模型服务请使用 HTTPS，避免明文传输资料和密钥')
     model = str(config.get('model', '')).strip()
+    if deployed_qa.enabled() and (base != deployed_qa.BASE_URL or model != deployed_qa.MODEL or config.get('api_key')):
+        raise ValueError(deployed_qa.LOCKED)
     if require_model and not model:
         raise ValueError('请选择或填写模型 ID')
     if len(model) > 150 or len(str(config.get('api_key', ''))) > 1000:
@@ -90,6 +95,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def request_json(config, suffix, body=None, timeout=240, cancel_event=None, trust_environment=True):
     config = validate_config(config, require_model=body is not None)
+    if deployed_qa.enabled():
+        if suffix != '/chat/completions' or not isinstance(body, dict) or body.get('model') != deployed_qa.MODEL:
+            raise ValueError(deployed_qa.LOCKED)
+        trust_environment = False
+        timeout = deployed_qa.TIMEOUT
     if os.environ.get('SAFETY_PLATFORM_WORKER') or config.get('private_qa'):
         trust_environment = False
     if os.environ.get('SAFETY_PLATFORM_PRIVATE_MODEL') == '1' or config.get('private_qa'):

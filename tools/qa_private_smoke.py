@@ -13,6 +13,7 @@ from functools import wraps
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from xml.sax.saxutils import escape
 from zipfile import ZipFile
 
 from safety_report import provider
@@ -77,7 +78,7 @@ def _offline():
                 os.environ[key] = value
 
 
-def _seed(store, token, path):
+def _seed(store, token, path, paragraphs=("甲区共有61台仪器。", "乙区共有37台仪器。")):
     with ZipFile(path, "w") as doc:
         doc.writestr(
             "[Content_Types].xml",
@@ -95,9 +96,10 @@ def _seed(store, token, path):
         doc.writestr(
             "word/document.xml",
             '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-            "<w:p><w:r><w:t>甲区共有61台仪器。</w:t></w:r></w:p>"
-            "<w:p><w:r><w:t>乙区共有37台仪器。</w:t></w:r></w:p>"
-            "</w:body></w:document>",
+            + "".join(
+                f"<w:p><w:r><w:t>{escape(p)}</w:t></w:r></w:p>" for p in paragraphs
+            )
+            + "</w:body></w:document>",
         )
     user = store.auth(token)
     did = store.ingest(
@@ -107,7 +109,7 @@ def _seed(store, token, path):
     return did
 
 
-def _ask(port, token, did, timeout):
+def _ask(port, token, did, timeout, question=QUESTION):
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
     def request(path, body=None):
@@ -126,7 +128,7 @@ def _ask(port, token, did, timeout):
     job = request(
         "/api/ask",
         {
-            "query": QUESTION,
+            "query": question,
             "async": True,
             "filters": {"ids": [did], "match": "hybrid"},
         },

@@ -26,7 +26,7 @@ import threading
 import time
 from urllib.parse import urlsplit, parse_qs
 from . import platform_centers as centers
-from . import enterprise_mail_relay
+from . import deployed_qa, enterprise_mail_relay
 from .assets import VIDEO, VIDEO_LIMIT, PROJECT_FILE_LIMIT
 
 from .enterprise_store import EnterpriseStore, Forbidden
@@ -344,6 +344,8 @@ class Platform:
             if os.name == 'nt':
                 runtime = self.root / '.venv-enterprise/Scripts/python.exe'
             env = {**os.environ, 'ENTERPRISE_TRUSTED_PROXY': '127.0.0.1'}
+            if deployed_qa.enabled():
+                deployed_qa.configure_child(env)
             enterprise_mail_relay.library_environment(self, realm, env)
             if (realm == 'commercial' and self.runtime_mode == 'local'
                     and self.home.resolve() == (ROOT / '.enterprise').resolve()):
@@ -378,10 +380,14 @@ class Platform:
                     env.pop(name)
             for name in ('APP_PASSWORD', 'APP_HOST', 'APP_PORT', 'DATA_DIR'):
                 env.pop(name, None)
-            if key != ('internal', self.owners.get('internal')):
+            owner = key == ('internal', self.owners.get('internal'))
+            if not owner:
                 for name in list(env):
                     if name.startswith(('LLM_', 'OPENAI_', 'DEEPSEEK_', 'AMAP_')):
                         env.pop(name, None)
+            if deployed_qa.enabled():
+                deployed_qa.configure_child(env)
+            elif not owner:
                 store = self.stores[realm]
                 model_file = store.root / 'model-config.aesgcm'
                 if model_file.exists():
@@ -504,7 +510,9 @@ def make_handler(platform):
             if self.command == "POST" and not isinstance(body, bytes):
                 headers["Content-Length"] = self.headers.get("Content-Length", "0")
             headers.update(extra or {})
-            c = http.client.HTTPConnection('127.0.0.1', port, timeout=180)
+            synchronous_qa = self.command == 'POST' and urlsplit(path).path in {'/api/ask', '/api/compose'}
+            timeout = deployed_qa.TIMEOUT + 30 if synchronous_qa and deployed_qa.enabled() else 180
+            c = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
             try:
                 c.request(self.command, path, body=body if self.command=='POST' else None, headers=headers)
                 r = c.getresponse()
@@ -736,6 +744,8 @@ def make_handler(platform):
                     return self.reply(result)
                 if path == '/api/knowledge/discover' and entry['user']['role'] != 'superadmin':
                     raise Forbidden('仅主管理员可以联网查找入库候选')
+                if self.command == 'POST' and path.startswith('/api/settings/') and deployed_qa.enabled():
+                    raise Forbidden(deployed_qa.LOCKED)
                 if self.command == 'POST' and (path.startswith('/api/settings/') or path.endswith(('/geocode','/map'))):
                     if entry['realm'] != 'internal' or entry['user']['id'] != platform.owners['internal']:
                         raise Forbidden('此配置由平台管理员维护')

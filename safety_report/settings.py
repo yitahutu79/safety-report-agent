@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import secrets
 import threading
+from . import deployed_qa
 from .provider import environment_config, configured, validate_config
 
 LOCK = threading.RLock()
@@ -16,6 +17,9 @@ PRESETS = [
 
 
 def read(data):
+    if deployed_qa.enabled():
+        model = deployed_qa.model_config()
+        return {'models': [model], 'default_model_id': model['id']}
     path = Path(data) / 'settings.json'
     result = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'models': [], 'default_model_id': ''}
     if configured() and not any(m['id'] == 'environment' for m in result['models']):
@@ -51,7 +55,7 @@ def public(data):
     with LOCK:
         result = read(data)
         return {'models': [{k: v for k, v in m.items() if k != 'api_key'} | {'key_saved': bool(m.get('api_key')), 'private_qa': private_qa_model(m)} for m in result['models']],
-                'default_model_id': result['default_model_id'], 'presets': PRESETS}
+                'default_model_id': result['default_model_id'], 'presets': [] if deployed_qa.enabled() else PRESETS}
 
 
 def resolve(data, model_id=None):
@@ -65,6 +69,8 @@ def resolve(data, model_id=None):
 
 
 def merge_input(data, values, require_model=True):
+    if deployed_qa.enabled():
+        raise ValueError(deployed_qa.LOCKED)
     with LOCK:
         previous = next((m for m in read(data)['models'] if m['id'] == values.get('id')), {})
         result = {**previous, **{k: v for k, v in values.items() if k in {'id', 'name', 'provider', 'base_url', 'model', 'json_mode'}}}

@@ -1,0 +1,16 @@
+[Unit]
+Description=Company QA SSH forward to application loopback
+After=safety-qa-worker.service
+Wants=safety-qa-worker.service
+
+[Service]
+WorkingDirectory=%h/safety-qa-5090/public
+EnvironmentFile=%h/safety-qa-5090/public/relay.env
+ExecStart=/usr/bin/ssh -F /dev/null -NT -o BatchMode=yes -o IdentityAgent=none -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=%h/safety-qa-5090/public/known_hosts -o ExitOnForwardFailure=yes -o ConnectTimeout=12 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -i %h/safety-qa-5090/public/uplink -R 127.0.0.1:19435:127.0.0.1:19510 ${RELAY_DEST}
+UMask=0077
+NoNewPrivileges=yes
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target

@@ -1,5 +1,7 @@
-"""Opt-in retrievers for internal, authorized enterprise QA. No remote backend."""
+"""Opt-in retrievers for authorized enterprise QA, local or via a fixed loopback relay."""
 
+import http.client
+import json
 import math
 import os
 import re
@@ -8,6 +10,8 @@ from collections import defaultdict
 from itertools import zip_longest
 from pathlib import Path
 from time import monotonic
+
+_RELAY_URL = "http://127.0.0.1:19435/v1/rerank"
 
 
 def profile():
@@ -93,6 +97,69 @@ def model_dir():
     return root
 
 
+def _relay_enabled():
+    return bool(os.getenv("ANSHE_QA_RERANK_URL")) and profile() == "open"
+
+
+def _relay_post(path, payload):
+    """Use a direct connection, ignoring proxy settings and never following redirects."""
+    if os.getenv("ANSHE_QA_RERANK_URL") != _RELAY_URL:
+        return {}
+    timeout = 8 if path == "/v1/fuse" else 30
+    conn = http.client.HTTPConnection("127.0.0.1", 19435, timeout=timeout)
+    try:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if len(body) > 512 * 1024:
+            return {}
+        conn.request("POST", path, body, {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            return {}
+        data = response.read(65537)
+        if len(data) > 65536:
+            return {}
+        result = json.loads(data.decode("utf-8"))
+        return result if isinstance(result, dict) else {}
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        return {}
+    finally:
+        conn.close()
+
+
+def _relay_fusion(groups, limit, trace):
+    """Only per-call labels cross the relay. Accept no new or repeated candidates."""
+    by_id = {row["id"]: row for rows in groups for row in rows}
+    labels = {uid: f"c{i}" for i, uid in enumerate(by_id)}
+    originals = {labels[uid]: row for uid, row in by_id.items()}
+    ranks = [
+        list(dict.fromkeys(labels[row["id"]] for row in rows))
+        for rows in groups
+        if rows
+    ]
+    if not ranks:
+        trace.update(haystack=False, fusion_backend="empty")
+        return []
+    ids = None
+    if len(ranks) <= 8 and max(map(len, ranks)) <= 256 and 0 < limit <= 128:
+        ids = _relay_post("/v1/fuse", {"ranks": ranks, "limit": limit}).get("ids")
+    if (
+        isinstance(ids, list)
+        and len(ids) == min(limit, len(originals))
+        and all(isinstance(uid, str) and uid in originals for uid in ids)
+        and len(set(ids)) == len(ids)
+    ):
+        trace.update(haystack=True, fusion_backend="relay")
+    else:
+        # Equal-weight Haystack RRF, preserving first appearance on ties.
+        scores = defaultdict(float)
+        for rank in ranks:
+            for position, uid in enumerate(rank, 1):
+                scores[uid] += 1 / (60 + position)
+        ids = sorted(scores, key=scores.get, reverse=True)[:limit]
+        trace.update(haystack=False, fusion_backend="local_rrf")
+    return [originals[uid] for uid in ids]
+
+
 def join_candidates(lexical, semantic, extra, limit):
     """Use only opaque IDs with Haystack. Remap exclusively to local originals."""
     os.environ["HAYSTACK_TELEMETRY_ENABLED"] = "false"
@@ -132,9 +199,12 @@ def fusion(query, trace):
             other = [
                 EvidenceIndex.search(index, p, limit) for p in dict.fromkeys(parts[:3])
             ]
-        result = join_candidates(lexical, semantic, other, limit)
+        if _relay_enabled():
+            result = _relay_fusion([lexical, semantic, *other], limit, trace)
+        else:
+            result = join_candidates(lexical, semantic, other, limit)
+            trace["haystack"] = True
         trace.update(
-            haystack=True,
             lexical=len(lexical),
             semantic=len(semantic),
             subqueries=len(other),
@@ -239,8 +309,6 @@ def balance_sources(query, pool, hits, limit, trace):
 
 def rerank_local(query, hits, trace):
     """Rescore only routed hits. Keep cross-file slots and transport pairs intact."""
-    from .qa_refine import _predict
-
     if len(hits) < 2:
         trace["skip"] = "single_or_empty"
         return hits
@@ -252,6 +320,10 @@ def rerank_local(query, hits, trace):
         for h in hits
     ):
         trace["skip"] = "protected"
+        return hits
+    relay = _relay_enabled()
+    if relay and len(hits) > 64:
+        trace["skip"] = "relay_limit"
         return hits
     start = monotonic()
     passages = [
@@ -267,9 +339,26 @@ def rerank_local(query, hits, trace):
         )
         for h in hits
     ]
-    values = _predict(str(model_dir()), query[:1024], passages)
-    if len(values) != len(hits) or not all(math.isfinite(v) for v in values):
-        raise ValueError("重排模型未返回完整的有限分数")
+    if relay:
+        values = _relay_post(
+            "/v1/rerank", {"query": query[:1024], "passages": passages}
+        ).get("scores")
+        if (
+            not isinstance(values, list)
+            or len(values) != len(hits)
+            or not all(
+                type(v) in (int, float) and -math.inf < v < math.inf for v in values
+            )
+        ):
+            trace.update(skip="relay_unavailable", bge_backend="skipped")
+            return hits
+        trace["bge_backend"] = "relay"
+    else:
+        from .qa_refine import _predict
+
+        values = _predict(str(model_dir()), query[:1024], passages)
+        if len(values) != len(hits) or not all(math.isfinite(v) for v in values):
+            raise ValueError("重排模型未返回完整的有限分数")
     slots = defaultdict(list)
     for i, row in enumerate(hits):
         key = (row["document_id"], row["document_revision"])

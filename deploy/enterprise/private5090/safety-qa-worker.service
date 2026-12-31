@@ -1,0 +1,15 @@
+[Unit]
+Description=Company QA loopback worker
+
+[Service]
+WorkingDirectory=%h/safety-qa-5090/public
+Environment=ANSHE_OPEN_RAG_MODEL_DIR=%h/safety-qa-5090/public/bge-v2-m3
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2
+ExecStart=%h/safety-qa-5090/public/venv/bin/python -B -m deploy.enterprise.private5090.worker
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=8
+
+[Install]
+WantedBy=default.target

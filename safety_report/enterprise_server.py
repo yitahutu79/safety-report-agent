@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from zoneinfo import ZoneInfo
+from . import deployed_qa
 from .enterprise_store import EnterpriseStore, Forbidden, private_model_url
 from .enterprise_ingest import parse
 from .enterprise_recovery import RecoveryUnavailable
@@ -114,6 +115,8 @@ def local_completion(url, model, *, timeout=120):
             cancel_event=event,
             trust_environment=False,
         )
+        if isinstance(parsed, dict) and parsed.get("_stream_meta", {}).get("provider_error"):
+            raise ValueError("模型服务在流式输出中返回错误，本次回答未采用，请稍后重试")
         try:
             choice = parsed["choices"][0]
             if not isinstance(choice, dict):
@@ -153,6 +156,8 @@ def local_completion(url, model, *, timeout=120):
 
 def _service_reader(url, model):
     """Allow a CPU deployment to opt in to longer calls without changing test readers."""
+    if deployed_qa.enabled():
+        return local_completion(deployed_qa.BASE_URL, deployed_qa.MODEL, timeout=deployed_qa.TIMEOUT)
     limit = os.getenv("ENTERPRISE_MODEL_TIMEOUT", "").strip()
     if not limit:
         return local_completion(url, model)
@@ -164,7 +169,11 @@ def _service_reader(url, model):
 def handler(store, model_url="", model="", jobs=None, gateway=None, wechat=None, *,
             private_password_login=False):
     from .enterprise_payments import manual_codes
-    pinned_model = os.getenv("ANSHE_PRIVATE_QA_PINNED") == "1"
+    pinned_model = deployed_qa.enabled() or os.getenv("ANSHE_PRIVATE_QA_PINNED") == "1"
+    if deployed_qa.enabled():
+        if private_password_login:
+            raise ValueError("统一部署禁止启用独立私有问答登录")
+        model_url, model = deployed_qa.BASE_URL, deployed_qa.MODEL
     codes = manual_codes() if store.realm == "commercial" else {}
     channels = list(codes)
     if gateway:
@@ -1188,9 +1197,14 @@ def main():
     p.add_argument("--tls-cert", type=Path)
     p.add_argument("--tls-key", type=Path)
     a = p.parse_args()
+    deployed = deployed_qa.enabled()
     pinned_model = os.getenv("ANSHE_PRIVATE_QA_PINNED") == "1"
     url = os.environ.get("ENTERPRISE_MODEL_URL", "")
     model = os.environ.get("ENTERPRISE_MODEL_ID", "")
+    if deployed:
+        if a.bind != "127.0.0.1" or a.private_password_login:
+            p.error("统一部署仅限本机回环地址，禁止启用独立私有问答登录")
+        url, model = deployed_qa.BASE_URL, deployed_qa.MODEL
     if a.init_private_login_only and not a.private_password_login:
         p.error("初始化本机登录仅限独立私有问答")
     if a.private_password_login:
@@ -1234,7 +1248,7 @@ def main():
             json.dump(result, f)
         print("初始化完成。主管理员凭据保存在权限600的文件：", target)
         return
-    if not pinned_model and (store.root / "model-config.aesgcm").exists():
+    if not deployed and not pinned_model and (store.root / "model-config.aesgcm").exists():
         config = json.loads(
             store.open(
                 (store.root / "model-config.aesgcm").read_bytes(),

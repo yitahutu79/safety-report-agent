@@ -1,5 +1,6 @@
 """Local format adapters. Unsupported formats fail explicitly, never invent content."""
 
+import os
 import posixpath
 import re
 import tempfile
@@ -130,8 +131,10 @@ def parse(path, checkpoint=None):
     if path.suffix.lower() in {".docx", ".xlsx"}:
         from .qa_openrag import profile, structured_review
         if profile() == "open":
-            from .qa_docling import parse_with_docling
-            chunks, _ = parse_with_docling(path, chunks)
+            # A small application host can use remote ranking with native Office parsing.
+            if os.getenv("ANSHE_QA_OFFICE_OVERLAY", "1") != "0":
+                from .qa_docling import parse_with_docling
+                chunks, _ = parse_with_docling(path, chunks)
             if path.suffix.lower() == ".xlsx" and structured_review():
                 from .qa_table_totals import seal_count_scope
                 chunks = seal_count_scope(chunks)
