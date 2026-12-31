@@ -66,6 +66,20 @@ def worker(monkeypatch, tmp_path):
         state.requests.append(question)
         if "日期" in question:
             reply = {"paragraphs": [], "missing": ["未提供东库工具的采购日期。"]}
+            if getattr(state, "cited_notice", False):
+                ref = next(
+                    uid for row in payload["evidence"]
+                    for uid, _, text in (row["blocks"] if "blocks" in row
+                                         else [(row["id"], row["locator"], row["text"])])
+                    if smoke.TEXT[3] in text
+                )
+                reply = {
+                    "paragraphs": [{
+                        "text": "东库工具的采购日期未在提供的证据中出现。",
+                        "evidence_ids": [ref],
+                    }],
+                    "missing": ["东库工具采购日期的记录"],
+                }
         else:
             i = 1 if "乙区" in question else 3
             rows = [
@@ -164,6 +178,14 @@ def test_bad_count_or_citation_never_passes(text, loc):
 def test_bad_missing_never_passes(gaps):
     answer = {"paragraphs": [], "missing": gaps, "sources": []}
     assert not smoke._grade(smoke.CASES[-1], answer, "doc")["ok"]
+
+
+def test_unsupported_field_is_only_displayed_as_a_gap(worker, capsys):
+    worker.cited_notice = True
+    assert smoke.main() == 0
+    row = json.loads(capsys.readouterr().out.splitlines()[3])
+    assert row["ok"] and row["citations"] == []
+    assert row["missing_count"] == 1
 
 
 def test_private_errors_and_health_values_not_emitted(worker, capsys):

@@ -25,6 +25,36 @@ def _compact(text):
     return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text).casefold())
 
 
+def _absence_notice(question, answer):
+    """A sole disclaimer about retrieved evidence is not a fact from a cited file."""
+    parts = answer["paragraphs"]
+    if len(parts) != 1 or re.search(r"是否|有无|有没有|记载|提及|列出|包含|提供|出现|哪些|缺少", question):
+        return None
+    scope = r"(?:本次|当前|现有|所提供|提供|已提供|检索到|所给|给出)(?:的)?(?:证据|材料|资料|片段|信息)"
+    field = r"([一-龥A-Za-z0-9]{2,50}?)"
+    text = parts[0]["text"].strip().rstrip("。.")
+    match = re.fullmatch(
+        rf"{field}(?:并|尚)?未在{scope}(?:中|里)(?:出现|提及|体现|给出|列明|找到|明确)", text
+    ) or re.fullmatch(
+        rf"{scope}(?:中|里)?(?:并|尚)?(?:未|没有)(?:明确)?(?:提供|提及|给出|列明|记录){field}", text
+    )
+    if not match:
+        return None
+    topic = match[1]
+    # Only repeat an explicit subject from the question. Never drop other gaps.
+    def key(value):
+        return _compact(value).replace("的", "")
+
+    if len(key(topic)) < 2 or key(topic) not in key(question):
+        return None
+    gaps = [f"本次证据不足以确认「{topic}」，请补充或核对相关记录。"]
+    duplicates = {key(topic) + tail for tail in ("", "记录", "信息", "材料", "资料", "证据")}
+    for gap in answer["missing"]:
+        if key(gap) not in duplicates:
+            gaps.append(gap)
+    return {**answer, "paragraphs": [], "sources": [], "missing": gaps}
+
+
 def _repeats_source(answer, evidence):
     # Include the missing-information field and join fragments split across paragraphs.
     output = _compact("".join(p["text"] for p in answer["paragraphs"]) +
@@ -196,6 +226,8 @@ def answer_question(question, evidence, config, *, store, user, complete, **kwar
             answer = {"paragraphs": [], "sources": [], "missing": [
                 "对同一事项是否需要办理，生成的结论前后矛盾，已隐藏。请核实引用条款的适用条件。"
             ]}
+        elif notice := _absence_notice(question, answer):
+            answer = notice
         elif gap := echo_gap(question, answer) or unsupported_substitution(question, answer):
             answer = {"paragraphs": [], "sources": [], "missing": [gap]}
         elif gap := omitted_identifier(question, answer):
