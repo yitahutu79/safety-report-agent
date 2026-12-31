@@ -1464,10 +1464,7 @@ def conflicting_dimensions(question, text):
     )
 
 
-def _confirmed_count_request(message, question, verified, known):
-    """Only dismiss a repeated request for the literal count in one cited sentence."""
-    if len(verified) != 1 or len(verified[0]["evidence_ids"]) != 1:
-        return False
+def _count_template(question):
     q = re.sub(r"\s+", "", question)
     parts = re.fullmatch(
         r"([\u4e00-\u9fffA-Za-z]{2,24}?)(共有|一共有|有|配有|共计|存有)"
@@ -1475,8 +1472,37 @@ def _confirmed_count_request(message, question, verified, known):
         r"[？?]?(?:请用(?:阿拉伯)?数字回答[。.]?)?", q,
     )
     if not parts or re.search(r"或|及|分别|预计|暂定|估计|可能|不|未|无|最[多少]|至少|上限|下限", q):
+        return None
+    return parts.groups()
+
+
+def _sentence(text):
+    return re.sub(r"\s+", "", text).removesuffix("。")
+
+
+def _literal_count(parts, known):
+    """Require one authorized sentence with only the question word replaced."""
+    subject, verb, unit, item = parts
+    match = None
+    for uid, row in known.items():
+        text = _sentence(row["text"])
+        if subject not in text or item not in text:
+            continue
+        if (match or row.get("article_label") or row.get("library") != "internal"
+                or not re.fullmatch(subject + verb + r"[0-9]+" + unit + item, text)):
+            return None
+        match = (uid, text)
+    return match
+
+
+def _confirmed_count_request(message, question, verified, known):
+    """Only dismiss a repeated request for the literal count in one cited sentence."""
+    if len(verified) != 1 or len(verified[0]["evidence_ids"]) != 1:
         return False
-    subject, verb, unit, item = parts.groups()
+    parts = _count_template(question)
+    if not parts:
+        return False
+    subject, _, unit, item = parts
     requested = re.fullmatch(
         r"(?:需要?|缺少|请提供)(?:E[0-9]+或)?(?:其他|更多)?(?:明确|直接|具体)?的?"
         r"(?:来源|证据|资料)(?:来|以)?(?:确认|证明|核实|说明)(.+?)[。.]?",
@@ -1487,26 +1513,21 @@ def _confirmed_count_request(message, question, verified, known):
         for sep in ("", "的") for end in ("", "的") for noun in ("数量", unit + "数")
     }:
         return False
-    uid = verified[0]["evidence_ids"][0]
-    cited = known[uid]
-    if cited.get("article_label") or cited.get("library") != "internal":
-        return False
+    return _literal_count(parts, known) == (
+        verified[0]["evidence_ids"][0], _sentence(verified[0]["text"].replace("**", ""))
+    )
 
-    def sentence(text):
-        return re.sub(r"\s+", "", text).removesuffix("。")
 
-    fact = sentence(cited["text"])
-    if not re.fullmatch(subject + verb + r"[0-9]+" + unit + item, fact):
-        return False
-    if sentence(verified[0]["text"].replace("**", "")) != fact:
-        return False
-    # Do not suppress a clarification if another retrieved record concerns
-    # the same subject and item, including a different revision or unit.
-    for other in known.values():
-        text = sentence(other["text"])
-        if subject in text and item in text and text != fact:
-            return False
-    return True
+def resolve_echo(question, message, known):
+    """A question echoed as the only missing field carries no new evidence."""
+    asked = re.sub(r"请用(?:阿拉伯)?数字回答[。.]?$", "", question.strip()).rstrip("？?")
+    if not asked or len(asked) > 160 or message.strip().rstrip("？?。") != asked:
+        return None
+    parts = _count_template(question)
+    if parts and (match := _literal_count(parts, known)):
+        uid, text = match
+        return {"paragraphs": [{"text": text, "evidence_ids": [uid]}], "missing": []}
+    return _gap("本次检索未能确认所问事实，请核对相关原始记录。")
 
 
 def redundant_request(message, question, verified, known):

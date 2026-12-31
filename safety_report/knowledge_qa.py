@@ -1015,6 +1015,15 @@ def answer_question(question, evidence, config, cancel_event=None, complete=None
     identifier_gap = False
     if not isinstance(paragraphs, list) or len(paragraphs) > 10 or not isinstance(missing, list) or len(missing) > 12:
         raise output_error('模型未返回符合要求的回答结构，请更换模型或重试')
+    if (generated_by_reader and compact and config.get("qa_evidence_review")
+            and not project and not linked and focused is None and not paragraphs
+            and len(missing) == 1 and isinstance(missing[0], str) and len(missing[0]) <= 1000
+            and all(row.get("library") == "internal" for row in known.values())):
+        from .qa_fields import resolve_echo
+        # Feed any recovered fact through the usual citation and permission checks.
+        recovered = resolve_echo(question, missing[0], known)
+        if recovered is not None:
+            paragraphs, missing = recovered["paragraphs"], recovered["missing"]
     used = []
     verified = []
     accepted = set()

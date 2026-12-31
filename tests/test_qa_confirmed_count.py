@@ -68,3 +68,33 @@ def test_keep_count_caveats(change):
     elif change == "compound":
         question += "西库呢？"
     assert not redundant_request(message, question, reply, known)
+
+
+def on_echo(question, rows, message=None):
+    return answer_question(
+        question, rows, {"enterprise_fact_qa": True, "qa_evidence_review": True},
+        complete=lambda *a, **kw: {"paragraphs": [], "missing": [message or question]},
+    )
+
+
+def test_recover_only_the_unambiguous_cited_count():
+    result = on_echo("南楼配有几套桌椅？", [row("a", "北楼配有63套桌椅。"), row("b", "南楼配有49套桌椅。")])
+    assert result["paragraphs"] == [{"text": "南楼配有49套桌椅", "evidence_ids": ["b"]}]
+    assert not result["missing"] and result["sources"][0]["locator"] == "body[b]"
+
+
+@pytest.mark.parametrize("text", [
+    "东库配有15套工具。", "东库配有28箱工具。", "东库预计配有28套工具。", "东库配有28套工具，未清点。",
+])
+def test_conflicting_or_qualified_facts_do_not_resolve_echo(text):
+    result = on_echo("东库配有几套工具？", [row("a", "东库配有28套工具。"), row("b", text)])
+    assert result["missing"] and not result["paragraphs"]
+
+
+def test_missing_unrelated_fact_and_no_inference_from_other_subject():
+    records = [row("a", "东库配有28套工具。")]
+    for q in ("西库配有几套工具？", "东库工具的采购日期是哪天？"):
+        result = on_echo(q, records)
+        assert not result["paragraphs"] and "未能确认" in result["missing"][0]
+    missing = "工具的采购时间未记载"
+    assert on_echo("东库配有几套工具？", records, missing)["missing"] == [missing]
